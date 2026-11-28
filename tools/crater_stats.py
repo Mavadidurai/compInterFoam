@@ -10,9 +10,9 @@ This measures the crater the same way as INVESTIGATION_LOG section 15 did for ru
                   0 when no receiver cell has been emptied)
   r_crater_um     largest radius of an emptied receiver cell (alpha < 0.5, y < 8 um)
   V_void_um3      gas volume in the receiver, sum of (1 - alpha) V for y < 8 um
-  rim_um          highest cell centre with alpha > 0.5 and r > r_crater, minus 8 um (raised rim; the
-                  jet itself is excluded by the radius cut, but metal of the jet that has spread past
-                  r_crater counts)
+  rim_um          highest cell centre with alpha > 0.5, r > r_crater and y < 10 um, minus 8 um (raised rim;
+                  while the crater is narrower than the jet, before about 21 ns on mesh C, this is the jet
+                  itself; later, metal of the jet that has spread past r_crater counts)
   v_axis_ms       alpha-weighted speed towards the receiver of the metal with r < 0.5 um, 8 < y < 9 um
   p_max_MPa       largest p in the receiver within 1 um of its top
 """

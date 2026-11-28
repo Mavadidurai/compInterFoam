@@ -211,6 +211,35 @@ All values in pJ for the 5° wedge; percentages relative to the laser energy.
   - Why C's tip is faster is not established. On L1 a thread this thin fills a 71 nm cell to less than half, so the α > 0.5 front can lag the metal; and the numerical net surface-tension force of §14 acts on exactly such sub-cell metal and may differ with the vertical cell size [UNCERTAIN: neither is tested]. The radial cells (49 nm) are the same on both meshes, so the thread is unresolved on both, and neither arrival time can be called converged.
   - Consequence: the contact time (21–24 ns) and the tip speed at impact (about 500 m/s on L1, about 650 m/s on C) depend on the mesh. The impact numbers of §16 (rigid receiver, from L1) hold only for L1.
 
+- **Final (C finished on 28 Nov at 23:33 UTC; last write 34.82 ns).** The solver stopped at 34.99985 ns, a fraction of a step short of the end time, so 35 ns was not written. From 13:12 to 23:33 UTC it ran in 110-minute segments at 14–20 ps per minute. A restart of the container at about 19:10 UTC stopped it at 30.22 ns; it resumed from the write at 30.10 ns, which was complete (34 files per processor, none empty). In the last segment single steps took 76–354 s instead of about 7 s, with the same solver work (9 pressure and 36 temperature solves per step); no other process was running and the CPU steal time was below 1 %, so the slowdown came from the host [UNCERTAIN: not observable from the container]. Data: `data/flightC/full_run_curves_C.csv` (to 34.82 ns), `data/flightC/front_tip_C.csv`, `data/flightC/crater_C.csv` (`tools/crater_stats.py`, every write from 20.0 ns).
+
+  **After contact the bulk of the jet still agrees.** α-weighted speed and lattice temperature within 0.5 µm of the axis (`full_run_curves.py`), C against A at the nearest write:
+
+  | t [ns] (C / A) | v on the axis C / A [m/s] | T_l on the axis C / A [K] |
+  |---|---|---|
+  | 26.19 / 26.19 | 369 / 376 (−1.9 %) | 3674 / 3675 |
+  | 28.06 / 28.09 | 365 / 376 (−3.0 %) | 3627 / 3793 |
+  | 29.90 / 29.95 | 333 / 334 (−0.4 %) | 3481 / 3738 |
+  | 34.82 / – | 285 / – | 2986 / – |
+
+  **The crater in the liquid receiver** (receiver cells, y < 8 µm, with α < 0.5; the same definition as §15). The receiver mesh is the same on both, and the depth can only take the values of its cell centres, which grow downwards (… 0.323, 0.461, 0.627, 0.828, 1.069, 1.361, 1.712, 2.136, 2.647, 3.264 µm), so it is known to about half a cell (0.07–0.3 µm).
+
+  | t [ns] (C / A) | depth C / A [µm] | time after first contact [ns] (C: 20.6, A: 23.7) | depth C / A at the same time after contact [µm] |
+  |---|---|---|---|
+  | 26.19 / 26.1 | 1.361 / 0.323 | 2.4 | 0.627 (22.93 ns) / 0.323 |
+  | 28.06 / 28.1 | 1.712 / 0.627 | 4.4 | 1.069 (25.07 ns) / 0.627 |
+  | 29.90 / 29.95 | 2.136 / 1.069 | 6.25 | 1.361 (26.79 ns) / 1.069 |
+  | 34.82 / – | 3.264 / – | 14.2 | 3.264 / – |
+
+  - The crater floor goes down at about the same speed on both meshes. A: (1.069 − 0.323) µm / (29.95 − 26.185) ns = 0.198 µm/ns, i.e. 198 m/s. C over the same times: (2.136 − 1.361) / (29.902 − 26.192) = 0.209 µm/ns, and from 25.07 to 34.82 ns (3.264 − 1.069) / 9.755 = 0.225 µm/ns. The steps of the depth make each of these uncertain by about ±0.06 µm/ns.
+  - That is what a liquid jet entering a liquid pool of the same density does. Balancing the stagnation pressure on both sides of the crater floor, ρ (v − u)² = ρ u², gives u = v/2. With v = 330–400 m/s just above the receiver (`v_axis_ms` of `crater_C.csv`, 26–30 ns) u = 165–200 m/s, against the measured 200–225 m/s. The crater is therefore the liquid-receiver artefact of §15 on both meshes, not a prediction.
+  - C's crater is deeper mostly because its jet arrives 3 ns earlier: 3 ns × 0.2 µm/ns = 0.6 µm. Taken from each run's first contact, C's crater is still 0.3–0.4 µm (one to two receiver cells) deeper [UNCERTAIN: not traced; candidates are the metal of the fast thread that lands first, and the 15 nm cells just above the receiver].
+  - At 34.82 ns C's crater is 3.26 µm deep and 0.76 µm in radius, with 1.24 µm³ of gas in it (full circle) and a rim 0.22 µm high.
+  - Before the thread touches, at 20.0 ns, the top receiver cell on the axis is already below α = 0.5 and the pressure in the top 1 µm of the receiver reaches 82 MPa; the gas squeezed between the thread and the receiver is a likely cause [UNCERTAIN: not checked].
+  - The axis temperature of C's jet falls faster after contact: 3481 K against 3738 K at 29.9 ns.
+
+  **Conclusion of run C.** Refining the flight path from 71 to 15 nm leaves the speed of the bulk of the jet within 3 % up to 30 ns, but a thin thread at its tip arrives 3 ns earlier, so the contact time (20.6 against 23.6–23.7 ns) and the impact speed of the first metal depend on the vertical cell size. Nothing after contact on the liquid receiver is a prediction on either mesh. The radial cells were not refined, so neither run resolves the jet's radius.
+
 ## 14. Why the film momentum keeps rising after the tear (22 Nov)
 
 **Observation (§12):** on L1 the film momentum rises from 9.66 (3.96 ns) to 10.39 (7.6 ns) × 10⁻¹³ kg m/s, while the kinetic energy stays at 1.41–1.44 × 10⁻¹⁰ J and the cap slows down.
