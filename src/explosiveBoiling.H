@@ -50,10 +50,22 @@ Description
     before the phase change of the first outer iteration). The layer is
     marked from the state at the start of the step, and every marked cell
     loses metal at the rate
-        m_dot = alpha rho_metal / max(tau, dt)        [kg/(m3 s)]
+        m_dot = min( alpha rho_metal / max(tau, dt),
+                     C_l alpha dT / ((L(Tspinodal) + C_l dT/rho_metal) dt) )
+        dT = max(T_l - Tspinodal, 0)                  [kg/(m3 s)]
     i.e. alpha rho_metal/tau, limited so that m_dot dt does not exceed the
-    metal present in the cell (alpha rho_metal). m_dot is held for the whole
-    step and written as explosiveBoilingMassSource. It enters
+    metal present in the cell (alpha rho_metal) and so that the latent heat
+    of the mass converted in the step does not exceed the energy of the
+    remaining metal above the spinodal (energy limit; C_l =
+    twoTemperatureProperties Cl, T_l and alpha at the start of the step;
+    L(Tspinodal) is the largest L met while T_l falls to Tspinodal; this
+    implies m_c L(T_l) <= C_l V alpha dT). No energy limit at T_l >= T_c
+    (L = 0). Without the limit, tau = 0.1 ps converted 10 % of a cell per
+    10 fs step and cooled it about 1000 K below Tspinodal. m_dot is held for the whole step and written as
+    explosiveBoilingMassSource.
+    With the idealSaturated pocket (the pocket's default), the pocket mass
+    above saturation is removed by the pocket's clamp, so most of the
+    converted mass leaves the model there. It enters
       - the alpha equation as an explicit sink m_dot/rho_metal (through
         twoPhaseMixtureThermo: phaseChangeVolumetricRate and dgdt; alphaSuSp.H
         applies this part explicitly, so that the metal removed in the step
@@ -72,6 +84,17 @@ Description
     One line per step is logged:
         explosiveBoiling: t = ..  converted = .. kg  latent = .. J
                           pocketGain = .. kg  dt = .. s
+                          latent corrections = n (change ..)
+                          energy-limited cells = n
+                          latent drop beyond superheat = n
+                          cooled below Tspinodal = n
+    (latent drop beyond superheat: converted cells whose latent drop
+    L(T_l) m_dot dt/(C_l alpha), with the final T_l and alpha of the step,
+    exceeds the superheat at its start, T_l,0 - Tspinodal, by more than 1 K;
+    it should be 0. cooled below Tspinodal: converted cells that end below
+    Tspinodal - 1 K and would be above it without the latent drop; this
+    also counts cooling by the other terms of the step once the conversion
+    has used the superheat)
     (tools/benchmarks/check_explosive_balance.py checks it.)
 
     Timing of the written fields. The conversion of step n uses the layer
@@ -159,6 +182,12 @@ class explosiveBoiling
         label latentCorrections_;
         scalar latentChange_;
 
+        //- Cells whose rate the energy limit reduced in the current step
+        label nEnergyLimited_;
+
+        //- C_l [J/(m3 K)], L_b [J/kg], T_b, T_c [K] of the current step
+        scalar Cl_, Lb_, Tb_, Tc_;
+
 
 public:
 
@@ -192,12 +221,24 @@ public:
             const volScalarField& alpha,
             const volScalarField& Tl,
             const advancedInterfaceCapturing& aic,
-            const volScalarField& rhoMetal
+            const volScalarField& rhoMetal,
+            const scalar Cl,   // lattice heat capacity C_l [J/(m3 K)]
+            const scalar Lb,   // latent heat at T_b [J/kg]
+            const scalar Tb,   // boiling temperature [K]
+            const scalar Tc    // critical temperature [K]
         );
 
         //- Log the balance line of the step (call once, at its end):
-        //  latent heat removed [J] and mass added to the pocket [kg]
-        void report(const scalar latent, const scalar pocketGain) const;
+        //  latent heat removed [J], mass added to the pocket [kg]; alpha and
+        //  Tl at the end of the step (for the count of converted cells that
+        //  the latent heat took below Tspinodal - 1 K)
+        void report
+        (
+            const scalar latent,
+            const scalar pocketGain,
+            const volScalarField& alpha,
+            const volScalarField& Tl
+        ) const;
 
         //- 1 in marked cells, 0 elsewhere
         const volScalarField& layer() const { return layer_; }

@@ -1692,7 +1692,12 @@ int main(int argc, char *argv[])
         scalar explosiveLatent = 0;   // latent heat of the final lattice solve [J]
         if (explosive.enabled())
         {
-            explosive.update(alpha1, ttm.Tl(), pInterfaceCapturing(), rho1);
+            explosive.update
+            (
+                alpha1, ttm.Tl(), pInterfaceCapturing(), rho1,
+                ttm.Cl().value(), mixture.latentHeat().value(),
+                mixture.T_vapor(), mixture.criticalTemperature()
+            );
         }
 
     // --- Pressure-velocity PIMPLE corrector loop
@@ -1725,15 +1730,21 @@ while (pimple.loop())
         
         mixture.setClTTM(ttm.Cl());
     }
-    // Latent heat of explosive boiling. The sink L(T_l) m_dot is explicit:
-    // phaseChangeSource was set (mixture.correct() at the end of TEqn.H)
-    // with the T_l from before the lattice solve. In the final outer
-    // iteration of a step that converts metal, the thermal update is
-    // repeated until the latent heat changes by less than
-    // explosiveBoiling.latentTolerance (at most latentCorrectors times), so
-    // that L is evaluated at the step's final T_l. The latent heat of the
-    // step is the one of the last lattice solve (the solves start from the
-    // old time, so only the last one counts).
+    // Latent heat of explosive boiling (latent-heat iteration). The sink
+    // L(T_l) m_dot is explicit: phaseChangeSource was set (mixture.correct()
+    // at the end of TEqn.H) with the T_l from before the lattice solve.
+    // Why: with the 3 outer correctors of the cases, that T_l is not
+    // converged where the sink is strong (tau = 0.1 ps: about 1000 K per
+    // step before the energy limit) or where dL/dT is large (a few K below
+    // T_c), and the latent heat differed by up to 3 % from L at the step's
+    // final T_l (tools/benchmarks/check_explosive_balance.py, limit 1 %).
+    // So, in the final outer iteration of a step that converts metal, the
+    // thermal update (TEqn.H + lattice solve) is repeated until the latent
+    // heat changes by less than explosiveBoiling.latentTolerance (default
+    // 1e-4, relative), at most explosiveBoiling.latentCorrectors (default
+    // 20) times; the count and the last change are in the balance line.
+    // The latent heat of the step is the one of the last lattice solve (the
+    // solves start from the old time, so only the last one counts).
     if (explosive.enabled() && pimple.finalIter())
     {
         scalar latentUsed = mixture.explosiveLatentPower();
@@ -2023,7 +2034,9 @@ if (liftPhysics.valid() && liftPhysics->breakupEnabled())
             explosive.report
             (
                 explosiveLatent,
-                pInterfaceCapturing->takeExplosivePocketGain()
+                pInterfaceCapturing->takeExplosivePocketGain(),
+                alpha1,
+                ttm.Tl()
             );
             if (runTime.writeTime())
             {
