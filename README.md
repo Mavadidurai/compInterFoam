@@ -142,6 +142,7 @@ The case is **axisymmetric**: every quantity is the same at every angle around t
 - **Impact, about 24 ns.** The jet tip reaches the receiver at about 495 m/s.
   - **On the model's own receiver it digs a crater, which is not physical:** the model has no solid phase, so the 300 K receiver behaves as a liquid.
   - **On a rigid receiver** (rerun from 21.5 ns with a no-slip 300 K wall), the peak wall pressure is about 0.5 GPa, close to ½ρv². The metal spreads into a film reaching r = 1.7 µm by 30 ns. From 27 ns that film is thinner than one cell, and its edge cools far below the melting point, which the model cannot follow. The deposit is not resolved ([RESULTS.md §1.3](docs/RESULTS.md#13-dome-tear-flight-and-impact-after-315-ps-coarse-mesh-l1-only)).
+  - **Why the deposit seems to disappear.** A drop of the jet's size and speed was run on a wall by itself ([VERIFICATION.md §2.5](docs/VERIFICATION.md#25-drop-impact-on-a-rigid-wall)). With 40 or more cells per diameter it spreads to about 2.5 times its diameter and pulls back into a drop. On this mesh's 49 × 71 nm cells it is pressed into the wall cell layer and smeared out to about 1 nm of metal per area. The metal is still there, but it is below α = 0.5 everywhere, so the pictures show nothing. The peak wall pressure also depends on the cell size (0.37 GPa on these cells, 2.4 GPa on 5.5 nm cells), so the 0.5 GPa above is not a converged number.
 
 ![Speed, momentum and position of the metal on the coarse mesh to 30 ns](figures/fsLIFT_332mJ_Ti_meshStudy/flight_L1_history.png)
 
@@ -200,6 +201,7 @@ Each added equation was tested on its own. Selected results below; [VERIFICATION
 | Viscosity | decay of a pipe flow with an exact solution | −0.12 % |
 | Moving film | a film moving as a whole at 170 m/s must keep its velocity and pressure | velocity exact, pressure within 0.1 %, metal volume exact |
 | Drop oscillation | frequency of an oscillating drop against Lamb's solution | −12.9 % → −10.5 % as the mesh is refined; damping too weak (open point) |
+| Drop impact | 0.22 µm drop at 495 m/s on a wall, largest spread against correlations (1.86–2.26) | 2.60 → 2.50 → PENDING at 20 / 40 / 80 cells per diameter (open point); on the 49 × 71 nm cells of the coarse mesh the drop is smeared below α = 0.5 |
 
 ![1-D column: solver against the independent finite-difference code](figures/verification/ttm_column_vs_fd.png)
 

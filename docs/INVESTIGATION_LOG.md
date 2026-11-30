@@ -327,3 +327,44 @@ The liquid receiver of §15 makes the impact meaningless, so the impact was reru
 **What this changes.** The crater of §15 is gone. The impact pressure is close to ½ρv², as expected for a liquid jet on a wall. On L1 the deposit is a film thinner than one cell, so the shape of the deposit and any splash are still not predictions. Resolving them needs much smaller cells near the wall and a solidification model.
 
 **Animation.** `/home/user/linkedin_post/LIFT_full_run_rigid_0-30ns_*`. Frames are from run A up to 21.5 ns, then from the rigid run (85 frames). The receiver is drawn as a hatched wall in every frame (`RIGID=1`). Tools: `tools/render_full_run.py` (`CLIP3=7.995`), `tools/full_run_curves.py`, `tools/impact_rigid.py`, `tools/wall_film_profile.py`, `tools/compose_full_run.py` (`RIGID=1 FILM=…`).
+
+## 17. Drop impact on a wall: why the deposit disappears (29–30 Nov)
+
+**Question.** In the rigid-receiver run (§16) the metal that lands disappears from the α = 0.5 pictures within about 3 ns. Is that a solver defect, or the mesh? Full results and the reference values: [VERIFICATION.md §2.5](VERIFICATION.md#25-drop-impact-on-a-rigid-wall). Data: `figures/verification/data/drop_impact/`.
+
+**Approaches considered.**
+1. Rerun the rigid-receiver impact on a finer mesh near the wall. This is the real case, but the jet arrives already smeared by L1's cells, so a finer wall mesh alone does not separate the two effects. It also costs many hours on 4 cores.
+2. **A standalone drop of the jet's size and speed on a wall** (chosen). The flow is the same: inertia, viscosity, surface tension, contact angle. It can be resolved (40–80 cells per diameter), compared with spreading correlations, and repeated on exactly the cells of L1 and C. Weakness: a drop is not a jet that keeps feeding metal, so it tests the impact, not the whole deposit.
+3. Estimates only (½ρv², correlations). Cheap, but they cannot say what the solver does on the LIFT cells, which was the question.
+
+**Set-up** (`tools/benchmarks/make_impact.sh`, `run_impact.sh`, `impact_analyze.py`):
+- D = 0.22 µm, v₀ = 495 m/s, We = 150.6, Re = 208.8, θ = 60°, 90° and 140°;
+- cells: 11, 5.5 and 2.75 nm squares; 49 × 71 nm (L1 near the receiver) and 49 × 15 nm (C).
+
+Three set-up errors were found and fixed before the runs that are reported:
+- **Initial velocity.** Setting U = −v₀ α left the partly filled interface cells slow: the kinetic energy was 2,390 fJ instead of about 3,070 fJ. Now every cell with α > 0.01 moves at −v₀; the kinetic energy is 3,059–3,069 fJ against ½ρVv₀² = 3,074 fJ.
+- **Initial shape.** A tanh profile of α added volume: +2.4 % on 11 nm cells and +46 % on L1's cells. Now α is the exact volume fraction, from 40 × 40 sub-samples per cell weighted by r; the volume is that of the sphere within 0.02 % on every mesh.
+- **Domain.** On L1's cells, 77 % of the metal left through the open side of a 0.6 µm domain. Those cases now use a 2 µm domain, and the metal is conserved (+4e-6 over 6 ns).
+
+**Results** (detail in VERIFICATION §2.5):
+- **The resolved drop behaves as a drop should.** It spreads to β_max = 2.60 (D/Δ = 20), 2.50 (40) and PENDING (80) at θ = 90°, pulls back into a drop and conserves its metal. β_max is 10–35 % above the correlations (1.86–2.26) [reason not established].
+- **The contact angle acts the right way.** β_max is 2.60 / 2.50 / 2.40 at 60° / 90° / 140°, and the 140° drop leaves the wall at 35 m/s.
+- **On L1's cells the drop is not resolved.** The drop is 4.5 × 3.1 cells:
+  - it is pressed into the wall cell layer and is below α = 0.5 everywhere from 0.8 ns;
+  - it keeps spreading at about 200 m/s to r ≈ 1.2 µm (90 % of the metal) by 6 ns, about 1 nm of metal per area;
+  - its speed towards the wall is not removed (278 m/s at 0.85 ns, resolved: 8 m/s).
+
+  **This is the disappearing deposit of §16:** the metal is conserved but drawn nowhere.
+- **On C's cells the drop stays visible** (β_max 2.67), but 20–40 % of its metal is in partly filled cells.
+- **The peak wall pressure is a mesh property.** It is 373 MPa (L1 cells), 1,384 MPa (C), 1,809 MPa (11 nm), 2,394 MPa (5.5 nm) and PENDING (2.75 nm). So the 508 MPa ≈ ½ρv² of §16 is not a converged impact pressure.
+
+**What this changes.**
+- §16's film radius, spreading speed and peak pressure are properties of L1's cells.
+- The deposit of a LIFT jet of this size needs about 5 nm cells near the wall (40 per jet diameter) to be resolved, With C's 15 nm vertical cells it at least stays visible; sizes between 15 and 71 nm were not tested.
+- The solver itself is not shown to be wrong. The 10–35 % excess in β_max is the open point (VERIFICATION §5, item 7).
+
+**Running cost.**
+- 11 nm: 11 min on one core.
+- 5.5 nm: about 50 min per case, three at once.
+- 2.75 nm (218 × 182 cells): RUNTIME_PENDING on 4 processes, restarted once from 3.2 ns after the background task limit stopped it.
+- Steps of 44–120 s appeared whenever post-processing ran next to the 4-process run, as with run C.

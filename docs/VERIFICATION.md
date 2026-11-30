@@ -13,7 +13,7 @@
 | Question | Name | Answered here? |
 |---|---|---|
 | Does the code solve its equations correctly? | code verification | **largely**: the laser source, the two-temperature model (with k_e = C_e D_e), evaporation, recoil, surface tension, viscosity and Galilean invariance against exact solutions, an independent code or hand calculations (§2). Not covered by a test: the Drude k_e path, the gas–metal exchange, and the mass balance of the trapped-vapour pocket |
-| How large is the numerical error of a production run? | solution verification | **partly**: a three-mesh study of the launch to 315 ps (§2.4), an energy and mass balance (§2.4), and drop benchmarks at several resolutions. The tear and the flight after about 4 ns have been computed on one mesh only (§5) |
+| How large is the numerical error of a production run? | solution verification | **partly**: a three-mesh study of the launch to 315 ps (§2.4), an energy and mass balance (§2.4), drop benchmarks at several resolutions, and a drop impact on a wall at three resolutions and on the cells of the LIFT meshes (§2.5). The tear and the flight after about 4 ns have been computed on one mesh only (§5) |
 | Are these the right equations for fs-LIFT? | validation | **no**: no comparison with measurements is included |
 
 **Which code version the numbers belong to.** The rows marked *released code* were run with the code in this repository, including fixes 8 and 9 of [CODE_REVIEW.md §1](CODE_REVIEW.md#1-defects-that-change-results) unless stated. The other rows were run during development, before the corrections to the interface transport (the density update and the interface normal of the compression, §4) and before fixes 8 and 9. Those corrections do not touch the laser, evaporation or recoil code, and the 1-D two-temperature test repeated after fix 8 gave a peak electron temperature of 6649 K (6636 K before; finite-difference code 6672 K), so the earlier results for these parts still apply.
@@ -79,6 +79,58 @@ Case `cases/fsLIFT_332mJ_Ti_meshStudy`, meshes L1 / L2 / L3 with 62,010 / 124,20
 
 Figures: [`figures/verification/static_drop.png`](../figures/verification/static_drop.png), [`oscillating_drop.png`](../figures/verification/oscillating_drop.png), [`ttm_column_vs_fd.png`](../figures/verification/ttm_column_vs_fd.png).
 
+### 2.5 Drop impact on a rigid wall
+
+**Why.** In the rigid-receiver run ([INVESTIGATION_LOG.md §16](INVESTIGATION_LOG.md#16-rigid-receiver-impact-of-run-as-jet-on-a-wall-27-nov)) the metal that lands disappears from pictures drawn at α = 0.5 within about 3 ns. This test separates two questions: does the solver compute a drop impact correctly when the drop is resolved, and what happens to the same drop on the cells of the LIFT meshes?
+
+**Set-up** (`tools/benchmarks/make_impact.sh`, *released code*). The settings and titanium properties are those of the mesh-study case (ρ = 4506 kg/m³, μ = 2.35e-3 Pa s, σ = 1.613 N/m), with the laser, phase change, recoil, trapped vapour, gravity and breakup diagnostics switched off.
+- **Drop.** A sphere of diameter D = 0.22 µm (the jet diameter of the LIFT runs), moving at v₀ = 495 m/s towards the wall (the tip speed at contact in the rigid-receiver run), centred 0.2 µm above it. The initial α is the exact volume fraction of each cell inside the sphere, so the metal volume is that of the sphere on every mesh (within 0.02 %).
+- **Wall.** Patch `substrate` at y = 0: no slip, 300 K, contact angle with `constantAlphaContactAngle` (θ measured through the metal). The top and the side are open at 1e5 Pa.
+- **Domain.** Axisymmetric wedge, r = 0–0.6 µm, y = 0–0.5 µm, square cells of 11, 5.5 and 2.75 nm (D/Δ = 20, 40, 80). On the LIFT cells the domain radius is 2 µm, because the smeared metal reaches r = 0.6 µm.
+- **Numbers.**
+  - We = ρ v₀² D / σ = 4506 × 495² × 0.22e-6 / 1.613 = 150.6.
+  - Re = ρ v₀ D / μ = 4506 × 495 × 0.22e-6 / 2.35e-3 = 208.8.
+  - Oh = √We / Re = 0.059.
+  - Time unit D / v₀ = 0.444 ns; t* = (t − t_contact) v₀ / D, with t_contact the first write with a wall cell above α = 0.5.
+- **Measured** (`impact_analyze.py`, at every write, 0.05 ns to 2 ns and 0.2 ns to 6 ns).
+  - β = 2 r_cl / D: r_cl is the outer edge of the outermost wall cell with α > 0.5. It overstates the contact radius by half a cell on average, so β is overstated by about Δr / D (0.05, 0.025 and 0.013 on the three meshes).
+  - The largest pressure on the wall cells.
+  - The metal in cells with α > 0.5, against all the metal.
+
+**Reference.** Correlations for the largest spread factor β_max at We = 150.6 and Re = 208.8:
+- Pasandideh-Fard et al. (1996), β = √((We + 12) / (3(1 − cos θ) + 4 We / √Re)): 1.94, 1.91 and 1.86 at θ = 60°, 90° and 140°;
+- Scheller & Bousfield (1995), 0.61 (Re² Oh)^0.166: 2.25;
+- Roisman (2009), 0.87 Re^0.2 − 0.40 Re^0.4 We^−0.5: 2.26;
+- Laan et al. (2014), Re^0.2 √P / (1.24 + √P) with P = We Re^−0.4: 2.25.
+
+These were fitted to millimetre drops. The drop here is 0.22 µm across, comparable to the mean free path of the air (about 70 nm, Kn ≈ 0.3), which the continuum gas of the model does not represent. [The formulas above are quoted from memory and have not been checked against the papers.]
+
+| Case | Cells (Δr × Δy) | β_max at t* | Largest wall pressure | Metal volume, change over 6 ns | At 6 ns |
+|---|---|---|---|---|---|
+| D/Δ = 20, θ = 90° | 11 × 11 nm | 2.60 at 1.9 | 1,809 MPa | −8e-5 | a drop again, r_cl 0.11 µm, height 0.18 µm |
+| D/Δ = 40, θ = 90° | 5.5 × 5.5 nm | 2.50 at 1.7 | 2,394 MPa | −7e-6 | a drop, r_cl 0.11 µm, height 0.19 µm |
+| D/Δ = 80, θ = 90° | 2.75 × 2.75 nm | PENDING | PENDING | PENDING | PENDING |
+| D/Δ = 40, θ = 60° | 5.5 × 5.5 nm | 2.60 at 2.0 | 2,389 MPa | −7e-6 | a drop, r_cl 0.16 µm, height 0.12 µm |
+| D/Δ = 40, θ = 140° | 5.5 × 5.5 nm | 2.40 at 1.6 | 2,365 MPa | −3e-4 | **lifting off**: r_cl 0.04 µm, height 0.33 µm, moving away from the wall at 35 m/s |
+| cells of mesh C | 49 × 15 nm | 2.67 at 1.35 | 1,384 MPa | −8e-4 | a drop, but 40 % of its metal is in cells below α = 0.5; largest α 0.74 |
+| cells of mesh L1 (run A, rigid run) | 49 × 71 nm | 1.34 at 0.56 | 373 MPa | +4e-6 | **no cell above α = 0.02**: 95 % of the metal is in the wall cell layer, still spreading; 90 % of it within r = 1.2 µm, about 1 nm of metal per area |
+
+Results:
+- **The resolved drop is computed correctly in kind.** It spreads, recoils into a drop again within 6 ns and conserves its metal. The contact angle moves β_max the right way (60°: 2.60, 90°: 2.50, 140°: 2.40), by about as much as Pasandideh-Fard's formula gives (1.94 to 1.86) and little, as expected when inertia dominates. The 140° drop leaves the wall.
+- **β_max is 10–35 % above the correlations.** It falls under refinement (2.60 → 2.50, PENDING). The radial resolution step is one cell: 0.10 and 0.05 in β. Corrected for the half-cell bias, β_max is about 2.55 and 2.48. So the excess is not explained by the cell size alone. It may come from the solver, from the gas (Kn ≈ 0.3) or from applying millimetre correlations at this scale [not resolved].
+- **The largest wall pressure is not mesh-converged.** It grows with refinement (373, 1,384, 1,809, 2,394 MPa, PENDING), at the first write after contact. In an incompressible liquid, the pressure where a curved surface first touches a wall is not bounded by the mesh [theory recalled, not checked]; a real liquid is limited by its compressibility, which the model lacks (the metal is incompressible). The 508 MPa ≈ ½ρv² of the rigid-receiver run is therefore a property of the 49 × 71 nm cells, not of the impact. The pressure is also sampled only at the writes (every 0.05 ns = 0.11 t*), so each value is a lower bound of the peak.
+- **On the L1 cells the drop is not resolved, and it vanishes from α = 0.5 pictures.** The drop is 4.5 cells wide and 3.1 cells tall there. At contact it is smeared over the first cell layer:
+  - from 0.8 ns, 97–100 % of the metal is in the wall cell layer, and no cell is above α = 0.5;
+  - the largest α falls to 0.30 at t* = 2 and to 0.02 by 6 ns;
+  - the metal keeps spreading along the wall at about 180–240 m/s instead of pulling back: 90 % of it is within r = 0.32 µm at 0.8 ns, 0.66 µm at 2 ns and 1.2 µm at 6 ns. At 6 ns that is V / (π r²) = 0.005568 µm³ / (π × 1.2² µm²) ≈ 1 nm of metal per area. The resolved drop pulls back to a contact radius of 0.11 µm;
+  - the metal is conserved (+4e-6);
+  - the impact is not decelerated correctly: at 0.85 ns the α-weighted speed of the metal towards the wall is still 278 m/s (D/Δ = 40: 8 m/s), and its kinetic energy is 1,792 fJ of about 3,070 fJ at the start (D/Δ = 40: 148 fJ). In the wall cell layer the α-weighted cell velocity points into the wall at 260–360 m/s up to 1 ns. Why the momentum into the wall is not removed is not established. A likely cause [not tested] is that a drop only 3 cells tall cannot resolve the pressure gradient that stops it.
+
+  This is the "disappearing" deposit of the rigid-receiver run: the metal is still there, but below the level that α = 0.5 draws.
+- **On the cells of mesh C** (15 nm vertically) the drop stays visible. It spreads to β_max = 2.67, within one radial cell (0.22 in β) of the resolved runs, but 20–40 % of its metal is in partly filled cells.
+
+Figures: [`drop_impact.png`](../figures/verification/drop_impact.png) (spread factor, contact angle, visible metal, film thickness on the axis) and [`drop_impact_sections.png`](../figures/verification/drop_impact_sections.png) (α of every cell at t* = 0, 1, 2, 4 and 8, resolved against the cells of C and L1). Data: [`figures/verification/data/drop_impact/`](../figures/verification/data/drop_impact/).
+
 ---
 
 ## 3. How to repeat the tests
@@ -112,6 +164,29 @@ cd vt_dx20 && sed -i 's/^writeFormat .*/writeFormat     ascii;/' system/controlD
 rm -rf 0 && cp -r 0.orig 0 && postProcess -func writeCellCentres -time 0 && cd ..
 python3 $B/make_vt.py vt_dx20 && (cd vt_dx20 && compInterFoam > log.run) && python3 $B/vt_analyze.py vt_dx20
 ```
+
+**Drop impact on a wall** (§2.5). Arguments: `<dir> <Δr nm> <Δy nm> <contact angle deg> [v0 m/s] [D µm] [domain radius µm]`.
+
+```bash
+RUNS=$HOME/impact; mkdir -p $RUNS/csv
+B=/path/to/compInterFoam-fsLIFT/tools/benchmarks
+bash $B/make_impact.sh $RUNS/d11_t90   11   11   90
+bash $B/make_impact.sh $RUNS/d5.5_t90  5.5  5.5  90
+bash $B/make_impact.sh $RUNS/d5.5_t60  5.5  5.5  60
+bash $B/make_impact.sh $RUNS/d5.5_t140 5.5  5.5  140
+bash $B/make_impact.sh $RUNS/d2.75_t90 2.75 2.75 90
+bash $B/make_impact.sh $RUNS/liftA_t90 49   71   90 495 0.22 2.0   # cells of mesh L1 near the receiver
+bash $B/make_impact.sh $RUNS/liftC_t90 49   15   90 495 0.22 2.0   # cells of mesh C
+for c in d11_t90 d5.5_t90 d5.5_t60 d5.5_t140 liftA_t90 liftC_t90; do bash $B/run_impact.sh $RUNS/$c; done
+bash $B/run_impact.sh $RUNS/d2.75_t90 4     # 4 processes; restartable
+for c in d11_t90 d5.5_t90 d5.5_t60 d5.5_t140 d2.75_t90 liftA_t90 liftC_t90; do
+  xvfb-run -a pvpython $B/impact_analyze.py $RUNS/$c $RUNS/csv/$c.csv; done
+python3 $B/plot_impact.py $RUNS/csv figures/verification/drop_impact.png
+xvfb-run -a pvpython $B/impact_snapshots.py $RUNS/csv figures/verification/drop_impact_sections.png \
+  "d2.75_t90=2.75 nm cells" "liftC_t90=cells of mesh C" "liftA_t90=cells of mesh L1"
+```
+
+Run times on one core: about 11 min (D/Δ = 20), about 50 min each (D/Δ = 40, three at once), 2–6 min (LIFT cells); D/Δ = 80 RUNTIME_PENDING on 4 processes.
 
 **1-D columns:** see [USER_GUIDE.md §3](USER_GUIDE.md#3-the-one-dimensional-test-cases).
 
@@ -154,8 +229,9 @@ These defects were found by the tests above, or by inspecting development runs. 
 ## 5. Open points
 
 1. **Damping of the drop oscillation.** The oscillation frequency approaches Lamb's value as the mesh is refined, but the damping is several times too weak. The viscous term alone is exact (§2.3), so the cause is in the interface numerics: the spurious velocities of the surface-tension discretisation are as large as the oscillation velocity at R/Δx = 10. A more accurate curvature (height functions, or a geometric interface reconstruction) would be needed. This matters for any study of how a liquid neck breaks.
-2. **Tear and flight on one mesh only.** The mesh study covers 0–315 ps. The tear of the dome wall (about 4 ns) and the flight were computed on the coarsest mesh only, where the wall is about one cell thick at the tear and the cap is thinner than one cell from about 7 ns. A run refined along the flight path is under way; the radial resolution of the tear is not yet addressed ([RESULTS.md §2](RESULTS.md#2-runs-in-progress)).
+2. **Tear and flight on one mesh only.** The mesh study covers 0–315 ps. The tear of the dome wall (about 4 ns) and the flight were computed on the coarsest mesh only, where the wall is about one cell thick at the tear and the cap is thinner than one cell from about 7 ns. Run C, refined along the flight path (15 nm vertical cells), finished: the bulk of the jet flies within 3 % of run A's speed, but a thin thread at the tip arrives 3 ns earlier, so the arrival time is not mesh-converged ([RESULTS.md §2](RESULTS.md#2-runs-in-progress)). The radial resolution of the tear is not yet addressed.
 3. **Interface compression settings.** `cAlpha 2`, `compressionLimiter 0.5` and the compression band were chosen during development, before the compression worked on moving interfaces, and have not been re-tuned since. With these values the effective compression coefficient is min(2, 0.5) = 0.5 ([MODEL.md §7.1](MODEL.md#71-volume-fraction-transport)).
 4. **Residual of the force budget.** The extra 60–75 % of the logged budget seen in the superseded run was the pocket pressure on the receiver (fix 9). With the fix the logged total closes to 0.96–0.98 of the film's momentum change; the residual shrinks with the cell size, which fits the α weighting of the interface cells, but this is not proven.
 5. **Energy residual.** About 4 % of the laser energy is not accounted for at 315 ps and 7 % at 2.16 ns (§2.4). It is taken to be the mismatch between the temperature transport with the metal flux and the transport of α between steps, two terms of about 40 % of the laser energy each that cancel in exact arithmetic. This is not proven. Its effect on the momentum has not been measured, and the balance has not been repeated on L2 and L3.
 6. **Net surface-tension force after the tear.** The continuum-surface-force term summed over all cells is zero before the dome wall breaks and −0.57 × 10⁻¹³ kg m/s over 3.96–7.59 ns after it, on L1. It acts mainly on metal smeared over partly filled cells, and it causes about 45 % of the momentum rise after the tear ([INVESTIGATION_LOG.md §14](INVESTIGATION_LOG.md#14-why-the-film-momentum-keeps-rising-after-the-tear-22-nov)). The α-weighted logged budget gives the wrong sign there and must not be used after the tear.
+7. **Drop impact.** The spread factor of a resolved drop on a wall is 10–35 % above the correlations, and the excess shrinks only slowly under refinement (§2.5). The largest wall pressure grows with refinement, as expected for an incompressible liquid, so no impact pressure from this model is a converged number. On the cells of mesh L1 a drop of the jet's size is not decelerated correctly and ends up as a layer about 1 nm thick (metal per area) spread over the wall.
