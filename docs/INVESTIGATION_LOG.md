@@ -368,3 +368,49 @@ Three set-up errors were found and fixed before the runs that are reported:
 - 5.5 nm: about 50 min per case, three at once.
 - 2.75 nm (218 × 182 cells): about 1 h 55 min on 4 processes, restarted once from 3.2 ns after the background task limit stopped it.
 - Steps of 44–120 s appeared whenever post-processing ran next to the 4-process run, as with run C.
+
+## 18. Fluence sweep with the solver: the threshold test (30 Nov)
+
+**Aim.** Step 2 of the validation plan ([VALIDATION.md §10](VALIDATION.md#10-validation-plan)): find the fluences at which the model's film melts and is launched, for comparison with a measured threshold.
+
+**Reference data: none available here.** The intended source (Kuzmin & Klekovkin, 2022, Ti films, 515 and 1030 nm) could not be read: the publisher's site returned HTTP 503 twice, and literature search gives only the abstract, which has no threshold values. The sweep was therefore run at this case's own conditions, as a prediction for a future experiment (plan step 4) and as a ready tool for step 2.
+
+**Set-up** (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`). A 1-D column at the beam centre with the mesh-study case's physics and numerics (released settings). Three problems of the existing column `cases/column1D_laser_TTM` were found and avoided:
+- **The film could not move.** The column closes the gap with an 8 µm liquid receiver. With an incompressible gas, the gas below the film then carries the full trapped-vapour pressure: 1.3 GPa above the film, 0.7–1.3 GPa below it, and the film speed is exactly 0 at 332 mJ/cm². The sweep column has no receiver and is open at both ends.
+- **Gas mass.** In 1-D an incompressible gas column moves rigidly with the film. The old column had about 32 µm of gas, 3.7e-5 kg/m², 12 % of the film's 3.2e-4 kg/m². The new column has 3 µm, about 1 %. Its 2.23 nm film cells continue 0.5 µm below the film, so the film stays in cells of its own size while it moves.
+- **The trapped-vapour pocket ignored the column.** The pocket bins by distance from the y axis through the origin (`maxRadius` 10 µm), and the column sits at r = 25.5 µm. `maxRadius` is set to 30 µm.
+
+The verification column itself also still uses the pressure clamp that §4 of VERIFICATION removed from the released settings; it is a test of the laser and two-temperature model only and was left unchanged.
+
+**Checks.**
+- **Energy.** At 332 mJ/cm² the absorbed fluence is 165.67 mJ/cm². The expected value is 0.87545 × 332 × (1 − 0.42832) = 166.2 mJ/cm²; the −0.3 % is the Gaussian averaged over the 0.25 µm column (1 − 2⟨r²⟩/w₀² = 0.9977).
+- **Speed against 2-D.** At 332 mJ/cm² the film reaches 439 m/s at 302 ps, against 389.5 m/s within 1 µm of the axis in the 2-D mesh study at 315 ps (13 % lower in 2-D). A flat sheet with no surrounding film to hold it back and no sideways spread of the vapour should be faster [the share of each cause is not separated].
+
+**Results** (19 fluences, F0 = 10–500 mJ/cm² before the glass; `figures/validation/data/threshold/`, `figures/validation/threshold_sweep.png`):
+
+| F0 [mJ/cm²] | absorbed [mJ/cm²] | largest surface T_l [K] | metal above 1941 K | film speed at 302 ps [m/s] | metal evaporated |
+|---|---|---|---|---|---|
+| 10 | 5.0 | 1,454 | none | 0 | 0 |
+| 15 | 7.5 | 1,969 | 2 nm | 0 | 0 |
+| 30 | 15.0 | 3,389 | 13 nm | 0 | 3e-8 |
+| 50 | 25.0 | 5,073 | 25 nm | 0.1 | 8e-6 |
+| 70 | 34.9 | 6,585 | whole film | 1.0 | 1e-4 |
+| 100 | 49.9 | 8,604 | whole film | 10.3 | 9e-4 |
+| 130 | 64.9 | 10,400 | whole film | 39.8 | 0.3 % |
+| 200 | 99.8 | 14,177 | whole film | 172.6 | 1.1 % |
+| 332 | 165.7 | 20,114 | whole film | 439.2 | 3.2 % |
+| 500 | 249.5 | 26,368 | whole film | 652.1 | 6.0 % |
+
+Crossings of the surface temperature, interpolated linearly in log F0, e.g. for melting ln F0 = ln 10 + (1941 − 1454)/(1969 − 1454) × ln 1.5 = 2.686:
+- 1941 K (melting point): F0 = 14.7 mJ/cm²;
+- 3560 K (boiling point at 1 atm): 31.8 mJ/cm²;
+- 0.9 T_c = 8,082 K (phase-explosion onset as used by Hobmaier et al. 2026): 91.5 mJ/cm²;
+- 10,000 K (cap of the evaporation closures): 122.6 mJ/cm².
+
+The launch has no sharp threshold: the speed at 302 ps rises from 0.1 m/s (50 mJ/cm²) to 10 m/s (100) and 40 m/s (130). A straight line through 160–500 mJ/cm² (slope 1.675 m/s per mJ/cm²) reaches zero at 91.5 mJ/cm².
+
+**What this means.**
+- In the model the film is launched by the trapped vapour only once the surface is near the critical temperature. That is where real titanium would undergo phase explosion, which the model does not contain, and where its evaporation closures are capped. **The model's launch threshold therefore falls exactly where its physics is least complete**, so a measured transfer threshold would test the missing physics more than the model.
+- The case runs at 332 mJ/cm², 3.6 times the launch onset (332/91.5) and 23 times the melting threshold (332/14.7).
+- The melting threshold is biased low, because the model has no latent heat of melting, and the Drude conductivity lowers it by a further ~8 % (Hobmaier et al. 2026).
+- The speed at 302 ps is not the final launch speed: the film is still accelerating.

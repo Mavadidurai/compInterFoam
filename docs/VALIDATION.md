@@ -27,7 +27,7 @@ The detailed test descriptions are in [VERIFICATION.md](VERIFICATION.md), the li
 | Level | Question | Status | Main evidence |
 |---|---|---|---|
 | 1. Code verification | Does the code solve its equations correctly? | **done** | 15 checks against exact solutions, an independent code and hand calculations: 12 within 5 %, force balance within 3 %, drop-oscillation frequency within 10.5 % and approaching the exact value (two meshes); oscillation damping too weak (open); not covered: Drude k_e path, gas–metal exchange, pocket mass balance |
-| 2. Solution verification | How large is the numerical error of the current runs? | **partial** | three-mesh study of the launch to 315 ps: momentum within 0.6 %, axis speed within 0.03 % (L2–L3); the tear (about 4 ns) and the flight on one mesh only, the wall about one cell thick at the tear; 4 % of the laser energy unaccounted for at 315 ps, 7 % at 2.16 ns |
+| 2. Solution verification | How large is the numerical error of the current runs? | **partial** | three-mesh study of the launch to 315 ps: momentum within 0.6 %, axis speed within 0.03 % (L2–L3). The tear (about 4 ns) is on one radial mesh only, with the wall about one cell thick at the tear. A run refined along the flight path (C) shows that the arrival time at the receiver is **not** mesh-converged (20.6 ns against 23.6–23.7 ns). A drop-impact test shows that the impact and the deposit are not resolved on the LIFT meshes, and that the peak wall pressure does not converge. 4 % of the laser energy is unaccounted for at 315 ps, 7 % at 2.16 ns |
 | 3. Input validation | Are the material and laser inputs right for titanium? | **failed for 3 inputs in the reference case; 2 corrected approximately in the current case** | reference case: surface tension constant (9 % high at 2,500 K), electron–lattice coupling 5–27 times high above 5,000 K, electron heat capacity about 2 times high. Current case: coupling capped at the first-principles peak and heat capacity from the Sommerfeld fit (Hobmaier et al. 2026; not their full temperature dependence), surface tension at its melting-point value but still constant; the density gives the right film mass but no thermal expansion |
 | 4. Sub-model validation | Do the physics sub-models behave as titanium and thin films do? | **partial** | heating, phase explosion, stress confinement and thin-film bulging compared with the literature: mechanisms consistent; two missing mechanisms identified (stress waves, phase explosion); no matched numbers |
 | 5. System validation | Does the whole simulated LIFT event match an experiment? | **not done** | no public measurement under matching conditions; the predicted sequence (bulge, cup, rupture, droplet smaller than the spot) is reported in several experiments on other metals |
@@ -113,11 +113,17 @@ Each equation added to OpenFOAM was tested on its own, against an exact solution
   - 6 nm cells for the first 3 µm below the film, so the dome tip stays sharp; on coarser cells it smeared to α ≈ 0.5.
 - **Time step** set by the flow and interface Courant numbers (`maxCo`, `maxAlphaCo`) and the staged `maxDeltaT`, which keeps it below the capillary limit of about 4.4 ps on the film cells. `maxThermalCourant` is not a time-step limit (it bounds the gas–metal exchange).
 - **Conservation:** the metal volume is conserved by the transport apart from evaporation: the film of the current case lost 0.098 % of its volume over 0–315 ps.
+- **Flight on a second mesh (run C)** ([RESULTS.md §2](RESULTS.md#2-runs-in-progress)): 15 nm instead of 71 nm vertical cells along the flight path, from 2.96 to 34.82 ns. The bulk of the jet flies within 3 % of run A's speed, but a thin thread at the tip reaches the receiver 3 ns earlier (20.6 against 23.6–23.7 ns, at about 650 instead of about 510 m/s). The arrival time and the impact speed are therefore not mesh-converged.
+- **Drop impact on a wall** ([VERIFICATION.md §2.5](VERIFICATION.md#25-drop-impact-on-a-rigid-wall)): a drop of the jet's size and speed (0.22 µm, 495 m/s) on a rigid wall at 20, 40 and 80 cells per diameter, and on the cells of the LIFT meshes.
+  - The largest spread is mesh-converged (β_max ≈ 2.49), but 10–34 % above published correlations.
+  - The peak wall pressure rises with every refinement (0.37 to 3.0 GPa), so no impact pressure from this model is converged.
+  - On the 49 × 71 nm cells of L1 the drop is pressed into the wall cell layer and smeared below α = 0.5; the metal is conserved but drawn nowhere.
 
 **What has not been done.**
-1. **The tear and the flight are on one mesh.** On L1 the dome wall is about one radial cell (49 nm) thick when it breaks at about 4 ns, and from about 7 ns the flying cap is thinner than one 71 nm cell. A run refined along the flight path (15 nm cells) is under way ([RESULTS.md §2](RESULTS.md#2-runs-in-progress)); a radially refined run of the tear (about 10–15 nm for r < 3.5 µm, from about 3 ns) has not been started.
-2. **The film is still accelerating at 315 ps** (433 m/s at 1.9 ns on L1), so the mesh study covers the early launch, not the final launch speed.
-3. **The energy residual** has not been computed on L2 and L3.
+1. **The tear and the jet are on one radial mesh.** On L1 and C the dome wall is about one radial cell (49 nm) thick when it breaks at about 4 ns, and from about 7 ns the jet is only 2–3 radial cells wide. A radially refined run of the tear (about 10–15 nm for r < 3.5 µm, from about 3 ns) has not been started; until it has, the arrival time and the impact speed cannot be called converged.
+2. **The deposit is not resolved.** The drop-impact test shows that about 5 nm cells near the wall (40 per jet diameter) are needed; the LIFT meshes have 49 × 71 nm (L1) and 49 × 15 nm (C).
+3. **The film is still accelerating at 315 ps** (433 m/s at 1.9 ns on L1), so the mesh study covers the early launch, not the final launch speed.
+4. **The energy residual** has not been computed on L2 and L3.
 
 **Verdict, level 2: partial.**
 
@@ -190,7 +196,8 @@ The sub-models are checked against what is known for titanium and for femtosecon
 | Stress waves and spallation | none (incompressible metal) | stress confinement when heating is faster than the acoustic time; liquid Ti sound speed 4.4 km/s (Hobmaier et al., 2026). Spallation of a titanium film by a stress wave is found in a combined two-temperature and molecular-dynamics simulation (Wang et al., 2021, which has a published correction). Spallation of 300 nm nickel films irradiated through the glass substrate (Temnov et al., 2020) | **missing mechanism**: the acoustic time across the film (16 ps) is far longer than the heating (0.3 ps), so the real film is stress-confined |
 | Vapour-driven push | trapped vapour at the glass-side surface pushes the film | the back of the film reaches boiling before the film melts through, so the transfer is vapour-driven (Adrian et al., 1987, nanosecond pulses) | consistent |
 | Bulging of a thin film | the heated centre bulges into a dome; its wall breaks and the central cap flies free | single ultrafast pulses on a 40 nm gold film give bump deformation, then bump rupture, then ablation as the fluence rises (Zhou & Shen, 2026); microbumps and nanojets on Cu and Cu/Ag films shaped by electron–lattice non-equilibrium (Naghilou et al., 2019); nanobumps on gold films in femtosecond LIFT (Tseng et al., 2012); modelled melt hydrodynamics in noble-metal films (Wang, Kuchmizhak et al., 2017) | consistent mechanism |
-| Femtosecond ablation of thin titanium films | – | single- and multi-pulse ablation regimes of thin Ti films at 515 and 1030 nm (Kuzmin & Klekovkin, 2022) | numbers not compared (full text not read); a candidate for sub-model validation (§10) |
+| Femtosecond ablation of thin titanium films | – | single- and multi-pulse ablation regimes of thin Ti films at 515 and 1030 nm (Kuzmin & Klekovkin, 2022) | numbers not compared: the full text could not be read (publisher site unavailable, abstract only through literature search), and the abstract gives no threshold. The experiment is probably front-side ablation at 515 and 1030 nm [not confirmed], unlike this case |
+| Response of the film to fluence (model only, §10 step 2) | 1-D sweep at this case's conditions, 10–500 mJ/cm² before the glass ([figure](../figures/validation/threshold_sweep.png), [INVESTIGATION_LOG.md §18](INVESTIGATION_LOG.md#18-fluence-sweep-with-the-solver-the-threshold-test-30-nov)): the glass-side surface reaches 1941 K at F0 ≈ 15 mJ/cm², 3560 K at ≈ 32 mJ/cm², and 0.9 T_c = 8,082 K at ≈ 92 mJ/cm². The film barely moves below about 100 mJ/cm² (10 m/s at 100, 0.1 m/s at 50); a straight line through the speeds at 160–500 mJ/cm² reaches zero at 92 mJ/cm² | no measurement to compare with | **not validated.** The launch becomes appreciable exactly where the surface passes 0.9 T_c, where real titanium would undergo phase explosion, which the model leaves out; the launch threshold is therefore set in the range where the model's physics is least complete. The melting threshold is biased low: no latent heat of melting, and the Drude conductivity lowers F_th by about 8 % (Hobmaier et al., 2026) |
 
 ![Section and 3-D view at 6.0 ns on the coarse mesh](../figures/fsLIFT_332mJ_Ti_meshStudy/flight_L1_6.0ns.png)
 
@@ -213,8 +220,10 @@ The sub-models are checked against what is known for titanium and for femtosecon
 | Highest speed on the axis | 432.9 m/s at 1.9 ns | coarse mesh; 1.7 % above the finest mesh at 315 ps |
 | Break of the dome wall | 3.96–4.26 ns | mesh-limited (wall about one cell thick) |
 | Central cap in flight | about 410–420 m/s at 5–6.5 ns, 62–68 nm thick | coarse mesh; not resolved after about 7 ns |
-| Arrival at the receiver | expected at about 24–28 ns; not yet computed | runs in progress |
-| Transfer regime | a central cap with ring fragments | qualitative; the fragments are below the cell size |
+| Arrival of the jet tip at the receiver (12 µm gap) | 23.6–23.7 ns at about 495 m/s (L1); 20.6 ns at about 650 m/s (C) | **not mesh-converged**: a thread two radial cells wide; the bulk of the jet flies within 3 % on both meshes |
+| Peak pressure on a rigid receiver | 508 MPa (L1) | **not mesh-converged** ([VERIFICATION.md §2.5](VERIFICATION.md#25-drop-impact-on-a-rigid-wall)); the model's metal is incompressible |
+| Deposit on the receiver | a film thinner than one cell, r = 1.7 µm at 30 ns (L1, rigid receiver) | **not resolved** ([VERIFICATION.md §2.5](VERIFICATION.md#25-drop-impact-on-a-rigid-wall)); no solidification model |
+| Transfer regime | a central cap drawn into a jet about 0.2 µm across, with ring fragments | qualitative; the jet is 2–3 cells wide and the fragments are below the cell size |
 
 ![Speed, momentum and position of the metal on the coarse mesh](../figures/fsLIFT_332mJ_Ti_meshStudy/flight_L1_history.png)
 
@@ -259,26 +268,33 @@ Of the 48 screened papers: 6 provide input data (level 3), 14 concern femtosecon
 **Cannot be claimed:**
 - That the model is validated.
 - That the launch speed, separation time or droplet size are predictions of an experiment.
-- That the time of the tear, the speed and shape of the cap after about 7 ns, or the fragments are mesh-converged.
+- That the time of the tear, the speed and shape of the cap after about 7 ns, the fragments, the arrival time at the receiver, the impact speed or the impact pressure are mesh-converged.
+- Any shape or size of the deposit.
 - Any number of the superseded reference run (191.7 m/s, separation at 13 ns, 0.254 µm³ droplet).
 
 ---
 
 ## 10. Validation plan
 
-In order:
+Validation compares a simulated quantity with a measured one, E = S − D, and judges |E| against u_val = √(u_num² + u_input² + u_D²) (§2). Two facts set the order:
+- **Only the early launch is fit for comparison.** The film speed near the axis at 315 ps (389.5 m/s) is mesh-converged within about 1 %. The tear, the arrival time, the impact and the deposit are mesh-limited (§4), so a mismatch there could be numerical.
+- **The model lacks two mechanisms active at these conditions**, stress waves and phase explosion (§6). A system-level mismatch is therefore likely, and the lower levels must be checked first, so that a mismatch can be traced.
 
-1. **Correct the three inputs, and the film expansion.** Use the measured σ(T) and, with the deposited mass fixed, ρ(T) of liquid titanium (Ozawa et al., 2017; Seimiya et al., 2022), and first-principles G(T_e) and C_e(T_e) (Hobmaier et al., 2026, or Lin et al., 2008). Then check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
-2. **Solution verification.** Done for the launch to 315 ps. Still to do: the flight on a mesh refined along the flight path (running), a radially refined run of the tear (from about 3 ns), and the energy balance on L2 and L3.
-3. **Proxy validation on a measured case.** Rerun the solver with the metal, film, pulse and gap of a published femtosecond or picosecond LIFT experiment that reports speeds or droplet sizes. Gold is the best first choice, because its two-temperature parameters and liquid properties are well established. The solver only warns outside pulse widths of 0.1 fs to 10 ps, but it has only been exercised with femtosecond pulses: its stage time steps and electron sub-steps are set for them, so a nanosecond experiment needs new settings and tests.
-4. **Sub-model validation on titanium.** Simulate single-pulse femtosecond irradiation of titanium as in the published threshold experiments (Kuzmin & Klekovkin, 2022) and compare the melting and ablation thresholds.
-5. **System validation.** Compare with measurements at matching conditions:
-   - transfer threshold fluence;
-   - deposited droplet volume against fluence;
-   - diameter of the hole left in the donor;
-   - time-resolved position and speed of the dome or jet.
+The steps run from the cheapest, which tests the inputs every later step depends on, to the only true validation.
 
-   For each quantity, report E = S − D against u_val (ASME V&V 20).
+1. **Correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
+2. **Threshold test on titanium (sub-model validation, level 4). Tool built, first sweep done, no measurement yet.** Simulate single-pulse femtosecond irradiation of a thin titanium film at several fluences and compare the fluences at which the surface melts and at which the film is removed or launched with a published experiment. This tests the optics, the two-temperature model and the evaporation together, needs no new physics, and runs in 1-D (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`, `threshold_analyze.py`, `plot_threshold.py`; a run takes about 75 s).
+   - **Done:** a sweep at this case's own conditions (§6). These are predictions for step 4, not a validation.
+   - **Needed:** the full text of a threshold experiment. The intended source (Kuzmin & Klekovkin, 2022) could not be read here. The test must then be rerun with that experiment's wavelength, pulse length, film thickness and optical constants. If the film is irradiated from the air side, the 1-D column also needs the substrate on the far side of the film, with the trapped-vapour pocket off.
+3. **Proxy validation on a measured LIFT case (level 5, other metal).** Rerun the solver with the metal, film, pulse and gap of a published femtosecond or picosecond LIFT experiment that reports the front speed against time, the transfer threshold or droplet sizes, with uncertainties. Gold is the best first choice, because its two-temperature parameters and liquid properties are well established. The candidate papers (§8; [LITERATURE.md §8](LITERATURE.md#8-lift-experiments-not-yet-compared)) must first be read in full, which automated access could not do. The solver only warns outside pulse widths of 0.1 fs to 10 ps, but it has only been exercised with femtosecond pulses; a nanosecond experiment needs new settings and tests.
+4. **System validation at the conditions of this case** (71.4 nm Ti on glass, 343 nm, 214 fs, 332 mJ/cm² before the glass, 12 µm gap). The quantities, in order of how far the simulation can be trusted:
+   - **film or jet front position and speed against time, 0.3–5 ns**, by time-resolved shadowgraphy (simulated: 389.5 m/s near the axis at 315 ps, mesh-converged; 0.44 µm at 1 ns, coarse mesh);
+   - **transfer threshold fluence** (needs runs at several fluences);
+   - **diameter of the hole left in the donor** (mesh-limited until step 5);
+   - **deposited volume and shape against fluence** (not resolvable until step 5).
+
+   The fluence must be given the same way in the experiment and the simulation: the peak fluence F₀ before the glass, and the 1/e² radius.
+5. **Resolve the later stages before comparing them:** the tear on about 10–15 nm radial cells from about 3 ns; the impact on about 5 nm cells near the wall (§4); a solidification model for the deposit.
 6. **Missing physics**, if the comparison requires it: a compressible metal with an equation of state, for stress waves and spallation (the approach of Zhao & Shin, 2012), and a phase-explosion description.
 
 ---
