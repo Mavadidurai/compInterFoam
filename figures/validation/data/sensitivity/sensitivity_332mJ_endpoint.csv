@@ -1,0 +1,19 @@
+variant,changed,F0_mJcm2,v_0.3ns_ms,v_1ns_ms,t_1ns_ps,dv_1ns_pct,Tl_surf_max_K,evaporated_1ns
+base,"mesh-study inputs",332,439.2,485.7,997,+0.0,20114,0.0409
+Tcap8980,"closure cap at T_c",332,343.6,405.6,997,-16.5,20167,0.0379
+Tcap15000,"closure cap 15,000 K",332,670.3,694.8,997,+43.1,19683,0.0547
+Tcap30000,"closure cap 30,000 K (about no cap)",332,715.8,737.3,997,+51.8,19298,0.0570
+beta0.09,"evaporation coefficient / 2",332,375.5,421.1,997,-13.3,20178,0.0248
+beta0.36,"evaporation coefficient x 2",332,458.8,490.5,997,+1.0,19984,0.0639
+beta1.0,"evaporation coefficient 1",332,322.5,338.2,997,-30.4,19541,0.1078
+h0_0.3nm,"initial pocket gap 0.3 nm",332,437.3,484.5,997,-0.2,20114,0.0409
+h0_3nm,"initial pocket gap 3 nm",332,427.8,475.4,997,-2.1,20114,0.0413
+h0_10nm,"initial pocket gap 10 nm",332,353.4,406.6,997,-16.3,20114,0.0433
+Ce_cap,"C_e capped at 2.29 MJ/(m3 K)",332,436.4,487.7,997,+0.4,23720,0.0416
+G_Lin,"G cap 3.7e18 (Lin et al. 2008 level)",332,438.4,483.4,997,-0.5,21025,0.0403
+ke0x2,"Drude k_e0 x 2",332,317.0,346.1,997,-28.7,18548,0.0367
+endpoint_pc0.36,"critical endpoint, p_c 0.36 GPa",332,219.0,269.5,997,-44.5,20204,0.0253
+endpoint_pc0.72,"critical endpoint, p_c 0.72 GPa",332,343.6,405.5,997,-16.5,20167,0.0379
+endpoint_pc1.44,"critical endpoint, p_c 1.44 GPa",332,504.2,561.6,997,+15.6,20091,0.0519
+F-10pc,"fluence -10 %",299,383.8,410.5,997,-15.5,18735,0.0317
+F+10pc,"fluence +10 %",365,487.8,563.6,997,+16.0,21434,0.0517

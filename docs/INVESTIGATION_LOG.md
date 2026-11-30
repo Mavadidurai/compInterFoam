@@ -458,3 +458,30 @@ The launch has no sharp threshold: the speed at 302 ps rises from 0.1 m/s (50 mJ
 - One input at a time: interactions are not measured.
 - 1-D, so it gives the speed of a flat film at the beam centre, not the 2-D dome.
 - k_e0 × 2 is a stand-in for the first-principles conductivity, not that conductivity.
+
+## 20. Critical-endpoint saturation curve: gate G1 (30 Nov)
+
+**What changed** (plan `docs/superpowers/plans/2026-11-30-near-critical-closure.md`, Tasks 1–4).
+- **Optics.** The case's n = 1.7283, k = 2.8242 at 343 nm are exactly the linear interpolation of Johnson & Christy (1974) between 0.342 and 0.354 µm. The absorbed fraction 1 − R = 0.57169 is unchanged (VALIDATION §5.1).
+- **New option** `phaseChangeCoeffs { saturationModel criticalEndpoint; Tcritical; pcritical; }` (MODEL §5.1). The saturation pressure follows a two-point Clausius–Clapeyron curve through (T_b, p_b) and (T_c, p_c):
+
+  p = p_b exp[ln(p_c/p_b)(1/T_b − 1/T)/(1/T_b − 1/T_c)] for T < T_c, and p_c above.
+
+  The evaporation flux, the recoil and the pocket use the same limit T_c.
+- **Checks.**
+  - The solver's written saturation pressure equals the Python reference (`tools/closures/near_critical.py`) within 1.5e-7 relative, for three p_c.
+  - With the option off the base run is byte-identical: 439.2 / 485.7 m/s.
+
+**Sweep** (1-D, 332 mJ/cm², to 1 ns; `figures/validation/data/sensitivity/sensitivity_332mJ_endpoint.csv`, `figures/validation/sensitivity_332mJ_endpoint.png`):
+
+| p_c [GPa] | v at 302 ps [m/s] | v at 997 ps [m/s] | against base | evaporated by 1 ns |
+|---|---|---|---|---|
+| 0.36 (0.5 × p_CC(T_c)) | 219.0 | 269.5 | −44.5 % | 2.5 % |
+| 0.72 (p_CC(T_c)) | 343.6 | 405.5 | −16.5 % | 3.8 % |
+| 1.44 (2 × p_CC(T_c)) | 504.2 | 561.6 | +15.6 % | 5.2 % |
+
+**Reading.**
+- **Consistency.** p_c = 0.72 GPa reproduces the earlier "cap at T_c" variant: 405.5 against 405.6 m/s, 0.02 % apart. It is the same closure, so this checks the implementation.
+- **Gate G1 tripped.** The range over the bracket is (561.6 − 269.5)/485.7 = 60 % of the base, above the plan's 20 %. Sourcing p_c is therefore recorded as a blocking item in VALIDATION §10.
+- **Scaling.** The speed scales roughly as √p_c: 0.665 for p_c × 0.5 (= 0.5^0.59) and 1.385 for p_c × 2 (= 2^0.47).
+- **What this does and does not achieve.** The model's weakest input is no longer an arbitrary number but a physical constant that can be looked up, which is progress. It does not reduce the uncertainty, and it still has no push from a supercritical layer. That is phase B of the plan (explosive boiling into the pocket, Tasks 5–8), which runs next.

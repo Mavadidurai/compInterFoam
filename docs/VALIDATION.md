@@ -207,8 +207,11 @@ The coupling error mainly changes how fast the lattice heats (0.25 ps instead of
 | initial pocket gap 1 nm → 10 nm / 3 nm / 0.3 nm | −16 % / −2 % / −0.2 % |
 | G capped at 3.7e18 instead of 2.5e18 (Lin et al. level) | −0.5 % |
 | C_e capped at its first-principles peak, 2.29 MJ/(m³ K) | +0.4 % (the peak surface temperature rises from 20,100 to 23,700 K) |
+| critical endpoint (`saturationModel criticalEndpoint`, T_c = 8,980 K) with p_c = 0.36 / 0.72 / 1.44 GPa | **−44.5 % / −16.5 % / +15.6 %** (269.5 / 405.5 / 561.6 m/s) |
 
 The speed depends on the inputs that control how much of the surface is held at the closure cap, and for how long. It hardly depends on the inputs that control how hot the surface gets above the cap, because the closures do not see temperatures above it. The cap has no physical basis: above the critical temperature (8,980 K) a saturation pressure does not exist. The k_e0 × 2 variant is only a crude stand-in for the first-principles conductivity, and the evaporation coefficient's effect is not monotonic, for reasons not yet established.
+
+**Critical endpoint (gate G1 of the near-critical plan).** Ending the saturation curve at the critical point removes the arbitrary 10,000 K cap: all closures are evaluated at min(T, T_c), and p = p_c above T_c. With p_c = p_CC(T_c) = 0.719 GPa the result equals the cap at T_c (405.5 against 405.6 m/s), as it must, since it is the same closure. But p_c of titanium is not sourced, and over the bracket 0.36–1.44 GPa the launch speed ranges from 269.5 to 561.6 m/s: (561.6 − 269.5)/485.7 = 60 % of the base. It scales roughly as √p_c (269.5/405.5 = 0.665 for p_c × 0.5, 561.6/405.5 = 1.385 for p_c × 2). **The arbitrary cap is replaced by a physical parameter, but the uncertainty is not reduced until p_c is sourced** (§10, blocking).
 
 **What follows.** The launch speed, the primary validation quantity (§2), is mesh-converged within about 1 %, but its input uncertainty is tens of percent and is set by the cap, the evaporation coefficient and the electron conductivity. So u_input dominates u_val. There are also enough adjustable inputs that a measured speed could be matched by tuning them (rule 2 of §2). A comparison of the launch speed with an experiment is therefore only meaningful once those three inputs are constrained independently, or the cap is replaced by a physical model of the near-critical state.
 
@@ -317,6 +320,7 @@ Validation compares a simulated quantity with a measured one, E = S − D, and j
 
 The steps run from the cheapest, which tests the inputs every later step depends on, to the only true validation.
 
+0. **Blocking: source the critical pressure of titanium.** With the critical-endpoint closure (`saturationModel criticalEndpoint`) the launch speed at the operating fluence varies by 60 % of its base value over p_c = 0.36–1.44 GPa (§5.2), roughly as √p_c. No comparison of the launch speed with an experiment means anything until p_c is known to better than about ±20 % [the source and its uncertainty are not yet known].
 1. **Constrain the inputs the launch depends on** (§5.2 sensitivity sweep). In order of their effect on the launch speed at the operating fluence:
    - the 10,000 K cap of the evaporation closures, which has no physical basis above T_c; replace it with a model of the near-critical state (phase explosion, or an equation of state; see step 6);
    - the evaporation coefficient (0.18, unsourced);
