@@ -11,9 +11,6 @@ import os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 B = os.path.dirname(os.path.abspath(__file__))
-runs = os.path.abspath(sys.argv[1])
-END = sys.argv[2] if len(sys.argv) > 2 else '1e-9'
-NP = int(sys.argv[3]) if len(sys.argv) > 3 else 4
 
 
 def sub(key, value):
@@ -46,7 +43,7 @@ VARIANTS = {
 }
 
 
-def run(name):
+def run(name, runs, END):
     F, edits, _ = VARIANTS[name]
     d = os.path.join(runs, name); c = os.path.join(d, 'F%d' % F)
     if os.path.exists(os.path.join(c, 'status')) and 'done' in open(os.path.join(c, 'status')).read():
@@ -67,7 +64,10 @@ def run(name):
 
 
 if __name__ == '__main__':
+    runs = os.path.abspath(sys.argv[1])
+    END = sys.argv[2] if len(sys.argv) > 2 else '1e-9'
+    NP = int(sys.argv[3]) if len(sys.argv) > 3 else 4
     os.makedirs(runs, exist_ok=True)
     with ThreadPoolExecutor(NP) as ex:
-        for name, msg in ex.map(run, VARIANTS):
+        for name, msg in ex.map(lambda n: run(n, runs, END), VARIANTS):
             print(name, msg, flush=True)

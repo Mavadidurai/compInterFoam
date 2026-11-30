@@ -57,7 +57,7 @@ The detailed test descriptions are in [VERIFICATION.md](VERIFICATION.md), the li
 
 | Quantity | Physics it tests | What the model can give today | Role |
 |---|---|---|---|
-| Film or jet front position and speed against time at about 332 mJ/cm², 0.3–2 ns (time-resolved imaging) | the vapour drive and the launch, at the operating point | 389.5 m/s near the axis at 315 ps, mesh-converged within about 1 % (§4); position to 2 ns on the coarse mesh | **primary** validation quantity |
+| Film or jet front position and speed against time at about 332 mJ/cm², 0.3–2 ns (time-resolved imaging) | the vapour drive and the launch, at the operating point | 389.5 m/s near the axis at 315 ps, mesh-converged within about 1 % (§4); position to 2 ns on the coarse mesh. **Input uncertainty tens of percent** (§5.2): it depends on the 10,000 K closure cap (+43 % at 15,000 K), the evaporation coefficient (−30 % at 1.0) and the electron conductivity (−29 % at k_e0 × 2) | **primary** validation quantity, once those inputs are constrained independently |
 | Melting threshold fluence | optics and two-temperature heating at moderate temperature, which every later stage depends on | F0 ≈ 15 mJ/cm² from the 1-D sweep (§6), biased low: no latent heat of melting, and the Drude conductivity lowers it by about 8 % | **check of the inputs** (level 4) |
 | Diameter of the hole left in the donor | the tear of the dome wall | not yet: the tear depends on the radial cell size (§4) | secondary, after the tear is resolved (§10 step 5) |
 | Transfer (launch) threshold fluence | the physics near the critical point | the model's launch begins at about 92 mJ/cm², where the surface passes 0.9 T_c (§6). There, real titanium undergoes phase explosion, which the model leaves out, and the evaporation closures reach their 10,000 K cap | **diagnostic only**: a mismatch would show the missing physics, which is already known to be missing. Agreement would not validate the operating point, and disagreement would not invalidate it |
@@ -196,6 +196,22 @@ So neither input error changes the launch speed to first order. Both matter for 
 
 The coupling error mainly changes how fast the lattice heats (0.25 ps instead of about 2 ps). The peak surface temperature changes by only −11 % to +9 %. Because the model evaluates the vapour pressure with the temperature capped at 10,000 K, and the surface stays above that cap for the first 20 ps in all three cases, the early vapour drive is nearly unchanged. With first-principles values, the surface stays hotter for longer, so the vapour drive would probably last longer.
 
+**Sensitivity of the launch at the operating fluence** (1-D column at the beam centre, 332 mJ/cm², one input changed at a time, run to 1 ns; [figure](../figures/validation/sensitivity_332mJ.png), data in [`figures/validation/data/sensitivity/`](../figures/validation/data/sensitivity/), [INVESTIGATION_LOG.md §19](INVESTIGATION_LOG.md#19-sensitivity-of-the-launch-to-the-uncertain-inputs-30-nov)). Base: 486 m/s at 997 ps (439 m/s at 302 ps).
+
+| Input changed | Film speed at about 1 ns, against the base |
+|---|---|
+| cap of the evaporation closures 10,000 → 15,000 K / 30,000 K / 8,980 K (T_c) | **+43 % / +52 % / −17 %** |
+| evaporation coefficient 0.18 → 1.0 / 0.36 / 0.09 | **−30 %** / +1 % / −13 % |
+| Drude k_e0 × 2 | **−29 %** |
+| fluence ±10 % (stands for the optics and the fluence calibration) | +16 % / −16 % |
+| initial pocket gap 1 nm → 10 nm / 3 nm / 0.3 nm | −16 % / −2 % / −0.2 % |
+| G capped at 3.7e18 instead of 2.5e18 (Lin et al. level) | −0.5 % |
+| C_e capped at its first-principles peak, 2.29 MJ/(m³ K) | +0.4 % (the peak surface temperature rises from 20,100 to 23,700 K) |
+
+The speed depends on the inputs that control how much of the surface is held at the closure cap, and for how long. It hardly depends on the inputs that control how hot the surface gets above the cap, because the closures do not see temperatures above it. The cap has no physical basis: above the critical temperature (8,980 K) a saturation pressure does not exist. The k_e0 × 2 variant is only a crude stand-in for the first-principles conductivity, and the evaporation coefficient's effect is not monotonic, for reasons not yet established.
+
+**What follows.** The launch speed, the primary validation quantity (§2), is mesh-converged within about 1 %, but its input uncertainty is tens of percent and is set by the cap, the evaporation coefficient and the electron conductivity. So u_input dominates u_val. There are also enough adjustable inputs that a measured speed could be matched by tuning them (rule 2 of §2). A comparison of the launch speed with an experiment is therefore only meaningful once those three inputs are constrained independently, or the cap is replaced by a physical model of the near-critical state.
+
 **Combined.** The density does not bias the launch speed. With first-principles two-temperature parameters the surface stays hotter for longer, so the vapour drive would probably last longer. The 2-D case with corrected inputs, `cases/fsLIFT_332mJ_Ti_meshStudy`, gives about 390 m/s at 315 ps against 191.7 m/s at its peak for the reference run, but it also contains fixes 1–9 of the code review and a different radial mesh, so the share of the inputs in that difference has not been separated.
 
 **Verdict, level 3: failed for three inputs in the reference case** (temperature dependence of the surface tension, electron–lattice coupling, electron heat capacity); the density gives the right film mass but no expansion. The current case uses the first-principles level of the coupling and the Sommerfeld heat capacity, and the melting-point surface tension; the temperature dependences of all three are still missing.
@@ -301,7 +317,15 @@ Validation compares a simulated quantity with a measured one, E = S − D, and j
 
 The steps run from the cheapest, which tests the inputs every later step depends on, to the only true validation.
 
-1. **Correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
+1. **Constrain the inputs the launch depends on** (§5.2 sensitivity sweep). In order of their effect on the launch speed at the operating fluence:
+   - the 10,000 K cap of the evaporation closures, which has no physical basis above T_c; replace it with a model of the near-critical state (phase explosion, or an equation of state; see step 6);
+   - the evaporation coefficient (0.18, unsourced);
+   - the electron heat conductivity at high T_e (first-principles k_e, Hobmaier et al., 2026);
+   - the absorbed fluence (optical constants of Ti at 343 nm, unchecked).
+
+   The coupling G and the heat capacity C_e change the launch speed by less than 1 % in that sweep, so their full temperature dependence is lower priority.
+
+   **Also correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
 2. **Threshold test on titanium (sub-model validation, level 4). Tool built, first sweep done, no measurement yet.** Simulate single-pulse femtosecond irradiation of a thin titanium film at several fluences and compare with a published experiment (§2, quantities). **The melting threshold is the validation quantity:** it tests the optics and the two-temperature heating, which every later stage depends on. **A removal or launch threshold is a diagnostic only:** in this model it lies where the surface passes 0.9 T_c, in the range of the missing phase explosion. The test needs no new physics and runs in 1-D (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`, `threshold_analyze.py`, `plot_threshold.py`; a run takes about 75 s).
    - **Done:** a sweep at this case's own conditions (§6). These are predictions for step 4, not a validation.
    - **Needed:** the full text of a threshold experiment. The intended source (Kuzmin & Klekovkin, 2022) could not be read here. The test must then be rerun with that experiment's wavelength, pulse length, film thickness and optical constants. If the film is irradiated from the air side, the 1-D column also needs the substrate on the far side of the film, with the trapped-vapour pocket off.

@@ -55,7 +55,7 @@ ax.barh(y, dv, color=BLUE, height=0.6)
 ax.axvline(0, color=TXT2, lw=0.8)
 ax.set_yticks(y); ax.set_yticklabels([r[1] for r in var], fontsize=8, color=TXT)
 for yi, v in zip(y, dv):
-    ax.text(v + (1 if v >= 0 else -1) * 0.6, yi, '%+.1f %%' % v, va='center', ha='left' if v >= 0 else 'right',
+    ax.text(v + (1 if v >= 0 else -1) * 1.2, yi, '%+.1f %%' % v, va='center', ha='left' if v >= 0 else 'right',
             fontsize=7.5, color=TXT)
 lim = max(abs(dv).max() * 1.3, 5)
 ax.set_xlim(-lim, lim)
