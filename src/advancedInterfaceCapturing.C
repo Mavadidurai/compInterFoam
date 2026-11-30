@@ -165,7 +165,10 @@ advancedInterfaceCapturing::advancedInterfaceCapturing
     pocketTime_(mesh.time().value()),
     pocketTv_(0),
     pocketSavedMode_(),
-    pocketSavedBinWidth_(0)
+    pocketSavedBinWidth_(0),
+    glassSideGradAlpha_(),
+    glassSideDir_(0, 1, 0),
+    glassSideFilmMinHeight_(-GREAT)
 {
     // Confined vapour pocket: restore the 0-D state on a restart
     {
@@ -583,6 +586,44 @@ advancedInterfaceCapturing::advancedInterfaceCapturing
     {
         Info<< "Advanced interface capturing initialized" << endl;
     }
+}
+void advancedInterfaceCapturing::updateGlassSideSurface() const
+{
+    const dictionary& aicDict =
+        mesh_.time().controlDict().subOrEmptyDict("advancedInterfaceCapturing");
+    vector dir =
+        aicDict.lookupOrDefault<vector>("confinedVapourDirection", vector(0, 1, 0));
+    dir /= Foam::max(Foam::mag(dir), VSMALL);
+    glassSideDir_ = dir;
+    glassSideFilmMinHeight_ =
+        aicDict.subOrEmptyDict("confinedVapourPocket")
+            .getOrDefault<scalar>("filmMinHeight", -GREAT);
+    glassSideGradAlpha_ =
+        fvc::grad(alpha1_, "grad(alphaConfinedVapour)")().primitiveField();
+}
+bool advancedInterfaceCapturing::isGlassSideSurfaceCell(const label cellI) const
+{
+    // Glass-side surface cells: metal below, gas above. The pocket AREA
+    // needs the metal- and the gas-side cell of the surface (each carries
+    // about half of |grad alpha|*V), so this test must not depend on the
+    // recoil alpha window alphaMin_/alphaMax_ (which femtosecond cases used
+    // to force to 0/1). The pocket applies its pressure only to cells with
+    // alpha >= metalAlphaCutoff_, and mass enters only from evaporating
+    // cells; the explosive layer (explosiveBoiling) seeds only cells with
+    // alpha > 0.5.
+    // Only the donor film qualifies: the receiver's top surface also has
+    // metal below and gas above, and without the height test it received
+    // the pocket pressure (pushed away from the film by up to 1 GPa) and
+    // added its area to the pocket.
+    if (glassSideGradAlpha_.size() != mesh_.nCells())
+    {
+        FatalErrorInFunction
+            << "updateGlassSideSurface() was not called before the "
+            << "glass-side surface test" << exit(FatalError);
+    }
+    return
+        (glassSideGradAlpha_[cellI] & glassSideDir_) < 0
+     && (mesh_.C()[cellI] & glassSideDir_) > glassSideFilmMinHeight_;
 }
 void advancedInterfaceCapturing::calculateRecoilPressure()
 {
@@ -1139,11 +1180,10 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 pocketDict.getOrDefault<scalar>("filmMinHeight", -GREAT);
             const scalar rhoMetal =
                 pocketDict.getOrDefault<scalar>("metalDensity", 4515.0);
-            const volVectorField gradA
-            (
-                fvc::grad(alpha1_, "grad(alphaConfinedVapour)")
-            );
-            const vectorField& gA = gradA.primitiveField();
+            // grad(alpha) of the glass-side surface test, shared with
+            // isGlassSideSurfaceCell(); also used for the pocket area
+            updateGlassSideSurface();
+            const vectorField& gA = glassSideGradAlpha_;
             const volVectorField& Uf = mesh_.lookupObject<volVectorField>("U");
             const vectorField& Ui = Uf.primitiveField();
             const vectorField& Cc = mesh_.C().primitiveField();
@@ -1171,23 +1211,10 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             {
                 return Foam::mag(x - (x & confinedDir)*confinedDir);
             };
+            // Glass-side surface cells (isGlassSideSurfaceCell)
             auto glassSide = [&](label i)
             {
-                // Glass-side surface cells: metal below, gas above. The
-                // pocket AREA needs the metal- and the gas-side cell of the
-                // surface (each carries about half of |grad alpha|*V), so
-                // this test must not depend on the recoil alpha window
-                // alphaMin_/alphaMax_ (which femtosecond cases used to force
-                // to 0/1). The pressure is applied only to cells with
-                // alpha >= metalAlphaCutoff_, and mass enters only from
-                // evaporating cells.
-                // Only the donor film qualifies: the receiver's top surface
-                // also has metal below and gas above, and without the height
-                // test it received the pocket pressure (pushed away from the
-                // film by up to 1 GPa) and added its area to the pocket.
-                return
-                    (gA[i] & confinedDir) < 0
-                 && (Cc[i] & confinedDir) > filmMinHeight;
+                return isGlassSideSurfaceCell(i);
             };
 
             const word pocketMode =

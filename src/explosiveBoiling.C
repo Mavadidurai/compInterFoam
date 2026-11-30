@@ -1,0 +1,213 @@
+/*---------------------------------------------------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     |
+    \\  /    A nd           | www.openfoam.com
+     \\/     M anipulation  |
+-------------------------------------------------------------------------------
+License
+    This file is part of OpenFOAM.
+
+    OpenFOAM is free software: you can redistribute it and/or modify it
+    under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    OpenFOAM is distributed in the hope that it will be useful, but WITHOUT
+    ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+    FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+    for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with OpenFOAM.  If not, see <http://www.gnu.org/licenses/>.
+
+\*---------------------------------------------------------------------------*/
+
+#include "explosiveBoiling.H"
+#include "syncTools.H"
+#include "PstreamReduceOps.H"
+#include "DynamicList.H"
+
+// * * * * * * * * * * * * * * * * Constructors  * * * * * * * * * * * * * * //
+
+Foam::explosiveBoiling::explosiveBoiling
+(
+    const fvMesh& mesh,
+    const dictionary& controlDict
+)
+:
+    mesh_(mesh),
+    enabled_(false),
+    Tspinodal_(8082.0),
+    tau_(1e-12),
+    layer_
+    (
+        IOobject
+        (
+            "explosiveLayer",
+            mesh.time().timeName(),
+            mesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE,
+            false   // registered (and written) only when enabled, below
+        ),
+        mesh,
+        dimensionedScalar(dimless, Zero)
+    ),
+    nMarked_(0)
+{
+    const dictionary& dict = controlDict.subOrEmptyDict("explosiveBoiling");
+    enabled_ = dict.getOrDefault<Switch>("enabled", false);
+    Tspinodal_ = dict.getOrDefault<scalar>("Tspinodal", 8082.0);
+    tau_ = dict.getOrDefault<scalar>("tau", 1e-12);
+
+    if (!enabled_)
+    {
+        return;
+    }
+
+    // The old phase-explosion sub-model (enhancedLIFTPhysics) is a second
+    // model of the same process; both on would remove the layer twice.
+    const bool oldModel =
+        controlDict.subOrEmptyDict("enhancedLIFTPhysics")
+            .subOrEmptyDict("phaseExplosionCoeffs")
+            .getOrDefault<Switch>("enablePhaseExplosion", false);
+    if (oldModel)
+    {
+        FatalIOErrorInFunction(dict)
+            << "explosiveBoiling.enabled and "
+            << "enhancedLIFTPhysics.phaseExplosionCoeffs.enablePhaseExplosion"
+            << " are both true in controlDict. They model the same process;"
+            << " switch one of them off." << exit(FatalIOError);
+    }
+    if (!(Tspinodal_ > 0) || !(tau_ > 0))
+    {
+        FatalIOErrorInFunction(dict)
+            << "explosiveBoiling: Tspinodal (" << Tspinodal_ << " K) and tau ("
+            << tau_ << " s) must be positive" << exit(FatalIOError);
+    }
+
+    layer_.writeOpt(IOobject::AUTO_WRITE);
+    layer_.checkIn();
+
+    Info<< "explosiveBoiling: enabled, Tspinodal " << Tspinodal_
+        << " K, tau " << tau_ << " s (marking only: the layer is written as "
+        << layer_.name() << ", the solution is not changed)" << endl;
+}
+
+
+// * * * * * * * * * * * * * * * Member Functions  * * * * * * * * * * * * * //
+
+void Foam::explosiveBoiling::markLayer
+(
+    const volScalarField& alpha,
+    const volScalarField& Tl,
+    const advancedInterfaceCapturing& aic
+)
+{
+    if (!enabled_)
+    {
+        return;
+    }
+
+    aic.updateGlassSideSurface();
+
+    const scalarField& a = alpha.primitiveField();
+    const scalarField& T = Tl.primitiveField();
+    const label nCells = mesh_.nCells();
+
+    // Cells that may belong to the layer, and the seeds
+    boolList candidate(nCells, false);
+    boolList marked(nCells, false);
+    DynamicList<label> front;
+    for (label celli = 0; celli < nCells; ++celli)
+    {
+        candidate[celli] = a[celli] > 0.5 && T[celli] > Tspinodal_;
+        if (candidate[celli] && aic.isGlassSideSurfaceCell(celli))
+        {
+            marked[celli] = true;
+            front.append(celli);
+        }
+    }
+
+    // Flood fill through faces. Within a processor: breadth first over the
+    // internal faces. Across coupled (processor, cyclic) faces: swap the
+    // owner-cell marks and continue from newly reached cells, until no cell
+    // changes on any processor.
+    const labelListList& cellCells = mesh_.cellCells();
+    const labelUList& own = mesh_.faceOwner();
+    const label nInternal = mesh_.nInternalFaces();
+    const label nFaces = mesh_.nFaces();
+    boolList faceMark(nFaces, false);
+    label nPasses = 0;
+
+    while (true)
+    {
+        ++nPasses;
+        while (front.size())
+        {
+            DynamicList<label> next;
+            for (const label celli : front)
+            {
+                for (const label nbr : cellCells[celli])
+                {
+                    if (candidate[nbr] && !marked[nbr])
+                    {
+                        marked[nbr] = true;
+                        next.append(nbr);
+                    }
+                }
+            }
+            front.transfer(next);
+        }
+
+        for (label facei = nInternal; facei < nFaces; ++facei)
+        {
+            faceMark[facei] = marked[own[facei]];
+        }
+        // coupled boundary faces now hold the neighbour cell's mark; the
+        // other boundary faces keep the owner's own mark
+        syncTools::swapFaceList(mesh_, faceMark);
+
+        label nNew = 0;
+        for (label facei = nInternal; facei < nFaces; ++facei)
+        {
+            const label celli = own[facei];
+            if (faceMark[facei] && candidate[celli] && !marked[celli])
+            {
+                marked[celli] = true;
+                front.append(celli);
+                ++nNew;
+            }
+        }
+        if (returnReduce(nNew, sumOp<label>()) == 0)
+        {
+            break;
+        }
+    }
+
+    scalarField& L = layer_.primitiveFieldRef();
+    const scalarField& V = mesh_.V().field();
+    label n = 0;
+    scalar vol = 0;
+    forAll(L, celli)
+    {
+        L[celli] = marked[celli] ? 1.0 : 0.0;
+        if (marked[celli])
+        {
+            ++n;
+            vol += V[celli];
+        }
+    }
+    layer_.correctBoundaryConditions();
+    nMarked_ = returnReduce(n, sumOp<label>());
+    reduce(vol, sumOp<scalar>());
+
+    Info<< "explosiveBoiling: t = " << mesh_.time().value()
+        << "  layer cells = " << nMarked_
+        << "  layer volume = " << vol << " m3"
+        << "  fill passes = " << nPasses << endl;
+}
+
+
+// ************************************************************************* //

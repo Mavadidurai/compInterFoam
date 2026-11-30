@@ -70,6 +70,7 @@ Description
 #include "twoTemperatureModel.H"
 #include "advancedInterfaceCapturing.H"
 #include "enhancedLIFTPhysics.H"
+#include "explosiveBoiling.H"
 #include "OFstream.H"
 #include <cmath>
 #include <string>
@@ -1527,6 +1528,18 @@ int main(int argc, char *argv[])
     #endif
 
     const volScalarField& phaseChangeSource = mixture.phaseChangeSource();
+
+    // Explosive boiling of the superheated glass-side layer (marking only:
+    // the field explosiveLayer, the solution is unchanged). Needs the
+    // glass-side surface test of the advanced interface capturing.
+    explosiveBoiling explosive(mesh, runTime.controlDict());
+    if (explosive.enabled() && !pInterfaceCapturing.valid())
+    {
+        FatalErrorInFunction
+            << "explosiveBoiling.enabled needs the advanced interface "
+            << "capturing (useAdvancedInterfaceCapturing true): the layer "
+            << "starts at its glass-side surface cells" << exit(FatalError);
+    }
     
     // Reference to psi fields (needed for compressibility)
     #ifndef NDEBUG
@@ -1717,6 +1730,14 @@ while (pimple.loop())
         }
     }
     
+    // Mark the explosive layer once per time step, in the final outer
+    // iteration: alpha and Tl do not change after this point of the step,
+    // so the written explosiveLayer, alpha.metal and Tl belong together.
+    if (explosive.enabled() && pimple.finalIter())
+    {
+        explosive.markLayer(alpha1, ttm.Tl(), pInterfaceCapturing());
+    }
+
     mixture.correct();
 
     if (useAdvancedCapturing && pInterfaceCapturing.valid())
