@@ -69,7 +69,8 @@ Description
       - the alpha equation as an explicit sink m_dot/rho_metal (through
         twoPhaseMixtureThermo: phaseChangeVolumetricRate and dgdt; alphaSuSp.H
         applies this part explicitly, so that the metal removed in the step
-        is m_dot V dt);
+        is ~ m_dot V dt: exact for Sp = 0 before clipping; the metal-side
+        converted mass is logged and checked);
       - the lattice energy equation as the latent-heat sink
         L(T_l) m_dot [W/m3], with the Watson form
         L(T) = L_b ((T_c - T)/(T_c - T_b))^0.38 (0 for T >= T_c),
@@ -121,6 +122,9 @@ Description
     Enabled, it needs
       - advancedInterfaceCapturing.confinedVapourPocket.enabled true (the
         converted mass goes into the pocket), FatalIOError otherwise;
+      - phaseChangeCoeffs.phaseChangeVolumeSource false (default true): the
+        converted mass is pocket vapour, not a volume source of the
+        pressure equation; FatalIOError otherwise;
       - phaseChangeCoeffs Tcritical (for L(T)), FatalError otherwise.
     The old phase-explosion model (enhancedLIFTPhysics.phaseExplosionCoeffs
     .enablePhaseExplosion) cannot be on at the same time: FatalIOError.
@@ -169,6 +173,9 @@ class explosiveBoiling
         //- Mass converted in the current step, sum(m_dot V dt) [kg]
         scalar converted_;
 
+        //- Metal mass sum(alpha rho V) at the start of the step [kg]
+        scalar metalStart_;
+
         //- explosiveBoiling.latentCorrectors: largest number of extra
         //  thermal updates per step for the latent heat (default 20)
         label latentCorrectors_;
@@ -213,9 +220,11 @@ public:
         );
 
         //- Start of a time step: mark the layer from the current (start of
-        //  step) alpha and Tl, and set the mass source of the step,
-        //  m_dot = alpha rho_metal/max(tau, dt) in marked cells, 0 elsewhere.
-        //  Does nothing when not enabled.
+        //  step) alpha and Tl, and set the mass source of the step in marked
+        //  cells (0 elsewhere): m_dot = alpha rho_metal/max(tau, dt), below
+        //  T_c also limited by the superheat (energy limit, see the class
+        //  description). Stores sum(alpha rho V) for the metal-side
+        //  balance. Does nothing when not enabled.
         void update
         (
             const volScalarField& alpha,
@@ -237,7 +246,9 @@ public:
             const scalar latent,
             const scalar pocketGain,
             const volScalarField& alpha,
-            const volScalarField& Tl
+            const volScalarField& Tl,
+            const scalar metalAfter,     // sum(alpha rho V) after the alpha solve [kg]
+            const scalar otherSource     // other nominal metal sources [kg]
         ) const;
 
         //- 1 in marked cells, 0 elsewhere
@@ -246,8 +257,9 @@ public:
         //- Converted mass rate of the current step [kg/(m3 s)]
         const volScalarField& massSource() const { return massSource_; }
 
-        //- Converted mass rate of a cell [kg/(m3 s)]:
-        //  alpha rho_metal/max(tau, dt) if marked, 0 otherwise
+        //- Converted mass rate of a cell [kg/(m3 s)]: in marked cells
+        //  alpha rho_metal/max(tau, dt), limited below T_c by the superheat
+        //  (energy limit); 0 otherwise
         scalar massRate(const label celli) const
         {
             return massSource_[celli];

@@ -4,10 +4,12 @@
 
 The solver logs one line per time step while explosiveBoiling is enabled:
 
-    explosiveBoiling: t = <t>  converted = <kg>  latent = <J>  pocketGain = <kg>  dt = <s>
+    explosiveBoiling: t = <t>  converted = <kg>  latent = <J>  pocketGain = <kg>  dt = <s>  ...
+                      metal loss = <kg>  other alpha sources = <kg>  metal-side converted = <kg>
 
   converted   metal mass taken out of the layer in the step, sum of m_dot V dt over the marked cells, with
-              m_dot = min(1/tau, 1/dt) alpha rho_metal (the field explosiveBoilingMassSource);
+              m_dot = alpha rho_metal/max(tau, dt), limited below T_c by the superheat (energy limit,
+              src/explosiveBoiling.H) (the field explosiveBoilingMassSource);
   latent      latent heat removed from the lattice in the step, sum of L(T_l) m_dot V dt, with the Watson form
               L(T) = L_b ((T_c - T)/(T_c - T_b))^0.38 (0 for T >= T_c);
   pocketGain  converted mass added to the trapped-vapour pocket in the step.
@@ -18,8 +20,9 @@ Checks:
      that ends at t equals dt * sum_i L(T_l,i) m_dot_i V_i recomputed from the written fields (Tl,
      explosiveBoilingMassSource, cell volumes from the ASCII polyMesh), within 1 %. L_b (phaseChangeCoeffs hf),
      T_b (Tvap) and T_c (Tcritical) are read from the case's system/controlDict.
-     [The solver evaluates L with the T_l of the last outer iteration before the final lattice solve; the written
-     T_l is the result of that solve. The two differ by the change of the last outer iteration only.]
+     [The solver repeats the thermal update of the final outer iteration until the latent heat changes by less
+     than explosiveBoiling.latentTolerance (1e-4), so L is evaluated at the written (final) T_l to that
+     tolerance.]
   3. energy limit: no converted cell ends a step below T_spin - 1 K because of the conversion.
      - Written fields: at every written time t > 0 with a non-zero mass source, a cell with m_dot > 0 fails if
            T_l < T_spin - 1 K   and   T_l + dT_lat >= T_spin - 1 K,
@@ -36,8 +39,19 @@ Checks:
        written-field test cannot tell the two apart (T_l,0 is not written); it is the test that detects the
        uncapped conversion of the Task-6 commit 055fbc8.
      C_l is twoTemperatureProperties Cl of the case's controlDict (or --Cl), T_spin explosiveBoiling.Tspinodal.
-  The check fails when there is no log line, when no metal was converted, or when no written time holds a
-  non-zero mass source (a balance of nothing proves nothing).
+  4. metal side: the metal that alpha actually lost to the explosive sink, against converted.
+     metal-side converted = (sum(alpha rho V) at the start of the step - after the final alpha solve)
+                            + nominal metal source of all other alpha terms of that solve ((Sp + div U) alpha + Su
+                              without the explosive sink, times rho V dt, summed over the alpha sub-cycles;
+                              alphaSuSp.H).
+     It differs from converted where MULES divides the explicit sink by (1/dt - Sp), where alpha is clipped to
+     [0, 1], and by the error of the nominal other sources (evaluated at the alpha of the start of each
+     sub-cycle). Required: over the run |sum metal-side - sum converted| / sum converted <= 1e-4, and in every
+     step that converts more than 1e-3 of the largest step, |metal-side - converted| / converted <= 1e-3
+     (METAL_RTOL_RUN, METAL_RTOL_STEP; justification at their definition). The steps that convert
+     nothing give the noise floor of the metal-side quantity, which is printed.
+  The check fails when there is no log line, when no metal was converted, when the lines carry no metal-side
+  quantity, or when no written time holds a non-zero mass source (a balance of nothing proves nothing).
 
 Compare mode (--compare <other case> [--rtol R] [--first N] [--only q1,q2], e.g. a serial and a decomposed run of
 the same case, both with logs in <case>/log.stage*): the converted, latent and pocketGain values of every step logged
@@ -73,6 +87,16 @@ from closures.near_critical import latent_heat_watson  # noqa: E402
 LINE = re.compile(r'^explosiveBoiling: t = (\S+)\s+converted = (\S+) kg\s+latent = (\S+) J\s+'
                   r'pocketGain = (\S+) kg\s+dt = (\S+) s')
 COOLED = re.compile(r'cooled below Tspinodal = (\d+)')
+METAL = re.compile(r'metal-side converted = (\S+) kg')
+# Tolerances of check 4 (metal side). Measured on the 1-D columns at 332 mJ/cm2 (tau = 0.1, 1, 10 ps, to
+# 50 ps): run sums agree to 1.3e-7 / 4.6e-7 / 8.6e-7, single steps to 3.6e-5 / 1.6e-4 / 3.7e-5 (largest in
+# 0.2-1 ps steps of stage 2; the MULES factor 1/(1 + |Sp| dt) and the error of the nominal other sources both
+# grow with dt there, and were not separated); the
+# steps without conversion give |metal-side| <= 5e-6 of a median converting step. The limits leave a factor
+# of about 100 (run) and 6 (step) above that and fail a sink that removes 0.1 % (step) or 0.01 % (run) too
+# little; a scratch build with half the explicit sink gives 0.5 in both.
+METAL_RTOL_RUN = 1e-4
+METAL_RTOL_STEP = 1e-3
 BEYOND = re.compile(r'latent drop beyond superheat = (\d+)')
 
 
@@ -90,7 +114,8 @@ def log_files(case):
 
 
 def read_log_lines(case):
-    """(t, converted, latent, pocketGain, dt, cooled, beyond) per logged step; None for a count the line lacks."""
+    """(t, converted, latent, pocketGain, dt, cooled, beyond, metal-side converted) per logged step; None for a
+    quantity the line lacks."""
     steps = {}
     for f in log_files(case):
         for line in open(f, errors='replace'):
@@ -99,8 +124,9 @@ def read_log_lines(case):
                 t, c, lat, g, dt = (float(x) for x in m.groups())
                 mc = COOLED.search(line)
                 mb = BEYOND.search(line)
+                mm = METAL.search(line)
                 steps[m.group(1)] = (t, c, lat, g, dt, int(mc.group(1)) if mc else None,
-                                     int(mb.group(1)) if mb else None)
+                                     int(mb.group(1)) if mb else None, float(mm.group(1)) if mm else None)
     return sorted(steps.values())
 
 
@@ -144,6 +170,32 @@ def phase_change_constants(case):
             raise SystemExit('phaseChangeCoeffs has no %s' % key)
         return float(mm.group(1).split()[-1])   # "[dims] value" or "value"
     return value('hf'), value('Tvap'), value('Tcritical')
+
+
+def metal_side(steps):
+    """Check 4; returns the number of failures (0 or 1)."""
+    ms = [s for s in steps if s[7] is not None]
+    if len(ms) != len(steps):
+        print('FAIL: metal side: %d of %d log lines carry no "metal-side converted"' % (len(steps) - len(ms),
+                                                                                      len(steps)))
+        return 1
+    conv = np.array([s[1] for s in ms])
+    metal = np.array([s[7] for s in ms])
+    run = abs(metal.sum() - conv.sum()) / conv.sum()
+    big = conv > 1e-3 * conv.max()
+    rel = np.abs(metal[big] - conv[big]) / conv[big]
+    noise = np.abs(metal[conv == 0]).max() if np.any(conv == 0) else 0.0
+    k = np.argmax(rel)
+    ok_run, ok_step = run <= METAL_RTOL_RUN, rel.max() <= METAL_RTOL_STEP
+    print('%s: metal side over the run: sum metal-side %.9g kg, sum converted %.9g kg, rel. diff %.3g (limit %g)'
+          % ('ok  ' if ok_run else 'FAIL', metal.sum(), conv.sum(), run, METAL_RTOL_RUN))
+    print('%s: metal side per step: %d converting steps (> 1e-3 of the largest), largest rel. diff %.3g at t = %.6g'
+          ' (limit %g), median %.3g; noise in %d steps without conversion: largest |metal-side| %.3g kg'
+          ' (%.2g of the median converting step)'
+          % ('ok  ' if ok_step else 'FAIL', big.sum(), rel.max(), np.array([s[0] for s in ms])[big][k],
+             METAL_RTOL_STEP, np.median(rel), np.count_nonzero(conv == 0), noise,
+             noise / np.median(conv[big])))
+    return int(not (ok_run and ok_step))
 
 
 def lattice_heat_capacity(case):
@@ -257,6 +309,8 @@ def main():
               ' + 1 K%s' % ('ok  ' if not bad else 'FAIL', len(bad), len(beyond),
                             '' if not bad else ' (first t = %.6g)' % bad[0][0]))
 
+    fails += metal_side(steps)
+
     Lb, Tb, Tc = phase_change_constants(case)
     Tspin = control_settings(case)[0]
     if Cl is None:
@@ -277,7 +331,7 @@ def main():
             print('t = %-10s FAIL: mass source written but no log line for this step' % d)
             fails += 1
             continue
-        _, c, latent_log, _, dt, _, _ = match[-1]
+        _, c, latent_log, _, dt, _, _, _ = match[-1]
         if V is None:
             V = cell_volumes(case)
         Tl = read_scalar_field(os.path.join(case, d, 'Tl'), n)

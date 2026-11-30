@@ -71,6 +71,7 @@ Foam::explosiveBoiling::explosiveBoiling
     ),
     nMarked_(0),
     converted_(0),
+    metalStart_(0),
     latentCorrectors_(20),
     latentTolerance_(1e-4),
     latentCorrections_(0),
@@ -121,6 +122,25 @@ Foam::explosiveBoiling::explosiveBoiling
             << " the converted metal goes into the trapped-vapour pocket."
             << " Enable the pocket or switch explosiveBoiling off."
             << exit(FatalIOError);
+    }
+    // The converted mass is pocket vapour. The pressure equation's
+    // phase-change volume source (rho_metal/rho_gas - 1) dgdt would also
+    // count it as gas expanding in the cell, with dgdt up to alpha/tau
+    // ~ 1e12-1e13 1/s here: a huge local dilatation and a double count.
+    // phaseChangeVolumeSource defaults to true in pEqn.H.
+    const bool volumeSource =
+        controlDict.subOrEmptyDict("phaseChangeCoeffs")
+            .getOrDefault<Switch>("phaseChangeVolumeSource", true);
+    if (volumeSource)
+    {
+        FatalIOErrorInFunction(dict)
+            << "explosiveBoiling.enabled is true and "
+            << "phaseChangeCoeffs.phaseChangeVolumeSource is true (its"
+            << " default when the entry is absent): the converted metal goes"
+            << " into the trapped-vapour pocket and must not also be a"
+            << " volume source of the pressure equation. Set"
+            << " phaseChangeCoeffs.phaseChangeVolumeSource false or switch"
+            << " explosiveBoiling off." << exit(FatalIOError);
     }
     if (!(Tspinodal_ > 0) || !(tau_ > 0))
     {
@@ -418,6 +438,14 @@ void Foam::explosiveBoiling::update
     massSource_.correctBoundaryConditions();
     converted_ = returnReduce(m, sumOp<scalar>())*dt;
     nEnergyLimited_ = returnReduce(nLimited, sumOp<label>());
+
+    // metal mass at the start of the step, for the metal-side balance
+    scalar mMetal = 0;
+    forAll(a, celli)
+    {
+        mMetal += a[celli]*rho[celli]*V[celli];
+    }
+    metalStart_ = returnReduce(mMetal, sumOp<scalar>());
 }
 
 
@@ -426,7 +454,9 @@ void Foam::explosiveBoiling::report
     const scalar latent,
     const scalar pocketGain,
     const volScalarField& alpha,
-    const volScalarField& Tl
+    const volScalarField& Tl,
+    const scalar metalAfter,
+    const scalar otherSource
 ) const
 {
     if (!enabled_)
@@ -500,7 +530,14 @@ void Foam::explosiveBoiling::report
     {
         Info<< " (lowest T_l " << Tlowest << " K)";
     }
-    Info<< endl;
+    // Metal side: metal lost in the alpha solve of the step minus the loss
+    // the other alpha terms account for (their nominal source otherSource,
+    // alphaSuSp.H) = metal that the explosive sink actually removed.
+    const scalar metalLoss = metalStart_ - metalAfter;
+    Info<< "  metal loss = " << metalLoss << " kg"
+        << "  other alpha sources = " << otherSource << " kg"
+        << "  metal-side converted = " << metalLoss + otherSource << " kg"
+        << endl;
     os.precision(oldPrecision);
 }
 

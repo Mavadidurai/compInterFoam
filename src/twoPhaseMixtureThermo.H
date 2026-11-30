@@ -131,6 +131,11 @@ class twoPhaseMixtureThermo
         //  sum(L(T_l) m_dot V) [W], at the last correct()
         scalar explosiveLatentPower_;
 
+        //- True while explosiveBoilingMassSource is registered (the same on
+        //  every processor; a processor without cells has an empty
+        //  explosiveRate_ in both states, so the size cannot tell)
+        bool explosiveActive_;
+
         //- Add the explosive-boiling conversion (field
         //  explosiveBoilingMassSource m_dot [kg/(m3 s)], if registered) to
         //  dgdt_, phaseChangeVolumetricRate_ and, as the latent-heat sink
@@ -251,6 +256,12 @@ public:
         const volScalarField& dgdt() const
         {
             return dgdt_;
+        }
+        //- True when explosive boiling is enabled (explosiveVolumetricRate()
+        //  then holds one value per cell)
+        bool explosiveActive() const
+        {
+            return explosiveActive_;
         }
         //- Explosive-boiling part of dgdt [1/s] per cell (empty when
         //  explosive boiling is not enabled)

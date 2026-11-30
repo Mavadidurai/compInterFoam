@@ -1206,7 +1206,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             // surface), as m_dot V with m_dot = explosiveBoilingMassSource,
             // and is excluded from the evaporated mass here.
             const scalarField& explRate = mixture_.explosiveVolumetricRate();
-            const bool explActive = (explRate.size() == mesh_.nCells());
+            const bool explActive = mixture_.explosiveActive();
             const volScalarField* explSPtr =
                 explActive
               ? mesh_.findObject<volScalarField>("explosiveBoilingMassSource")

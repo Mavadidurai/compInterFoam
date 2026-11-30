@@ -132,7 +132,8 @@ Foam::twoPhaseMixtureThermo::twoPhaseMixtureThermo
     ClTTM_("ClTTM", dimEnergy/dimVolume/dimTemperature, 0.0),
     sigmaModel_(nullptr),
     explosiveRate_(),
-    explosiveLatentPower_(0)
+    explosiveLatentPower_(0),
+    explosiveActive_(false)
 {
     const dictionary& transportDict =
         U.mesh().lookupObject<dictionary>("transportProperties");
@@ -1557,6 +1558,7 @@ void Foam::twoPhaseMixtureThermo::addExplosiveBoiling()
     {
         explosiveRate_.clear();
         explosiveLatentPower_ = 0;
+        explosiveActive_ = false;
         return;
     }
     const volScalarField* TlPtr = mesh.findObject<volScalarField>("Tl");
@@ -1578,6 +1580,7 @@ void Foam::twoPhaseMixtureThermo::addExplosiveBoiling()
     const scalar Tc = criticalTemperature();
     const scalar Cl = ClTTM_.value();
 
+    explosiveActive_ = true;
     explosiveRate_.setSize(S.size());
     explosiveRate_ = 0;
     scalar latentPower = 0;

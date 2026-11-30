@@ -1690,6 +1690,11 @@ int main(int argc, char *argv[])
         // sinks of the step (twoPhaseMixtureThermo::correct(), alphaSuSp.H,
         // the pocket) act on this layer.
         scalar explosiveLatent = 0;   // latent heat of the final lattice solve [J]
+        // metal-side balance (alphaSuSp.H, explosiveBoiling::report()):
+        // metal mass sum(alpha rho V) after the final alpha solve [kg] and
+        // the nominal metal source of the other alpha terms [kg]
+        scalar explosiveMetalAfter = 0;
+        scalar explosiveOtherSource = 0;
         if (explosive.enabled())
         {
             explosive.update
@@ -1710,6 +1715,11 @@ while (pimple.loop())
     mixture.correct();
 
     #include "compressibleAlphaEqnSubCycle.H"
+    if (explosive.enabled() && pimple.finalIter())
+    {
+        explosiveMetalAfter =
+            gSum(alpha1.primitiveField()*rho1.primitiveField()*mesh.V().field());
+    }
     transportModel.correctPhasePhi();
     mixture.correct();
 
@@ -2036,7 +2046,9 @@ if (liftPhysics.valid() && liftPhysics->breakupEnabled())
                 explosiveLatent,
                 pInterfaceCapturing->takeExplosivePocketGain(),
                 alpha1,
-                ttm.Tl()
+                ttm.Tl(),
+                explosiveMetalAfter,
+                explosiveOtherSource
             );
             if (runTime.writeTime())
             {
