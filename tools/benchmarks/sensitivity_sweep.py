@@ -18,6 +18,13 @@ def sub(key, value):
     return ('system/controlDict', r'(\n\s*' + key + r'\s+)[^;\n]+;', r'\g<1>' + value + ';')
 
 
+def endpoint(pc):
+    """saturationModel criticalEndpoint in phaseChangeCoeffs (T_c = 8980 K, p_c in Pa)."""
+    return ('system/controlDict', r'(\nphaseChangeCoeffs\s*\{)',
+            r'\g<1>\n    saturationModel     criticalEndpoint;   // sensitivity variant\n    Tcritical           8980;\n'
+            r'    pcritical           ' + pc + ';')
+
+
 G_LIN = ('system/controlDict', r'(\(\s*(?:[1-9]\d{3,})\s+)2\.5e18(\s*\))', r'\g<1>3.7e18\2')   # every G entry >= 1000 K
 CE_CAP = ('system/controlDict', r'\n\s*Ce\s*\{[^{}]*\{?[^{}]*\}?[^{}]*\}',
           '\n    Ce\n    {\n        type table;   // 318 Te up to 7201.6 K, then 2.29e6 (peak of the first-principles C_e,'
@@ -38,6 +45,9 @@ VARIANTS = {
     'Ce_cap':      (332, [CE_CAP], 'C_e capped at 2.29 MJ/(m3 K)'),
     'G_Lin':       (332, [G_LIN], 'G cap 3.7e18 (Lin et al. 2008 level)'),
     'ke0x2':       (332, [sub('ke0', '37.8')], 'Drude k_e0 x 2'),
+    'endpoint_pc0.36': (332, [endpoint('3.59313e8')], 'critical endpoint, p_c 0.36 GPa'),
+    'endpoint_pc0.72': (332, [endpoint('7.18626e8')], 'critical endpoint, p_c 0.72 GPa'),
+    'endpoint_pc1.44': (332, [endpoint('1.43725e9')], 'critical endpoint, p_c 1.44 GPa'),
     'F-10pc':      (299, [], 'fluence -10 %'),
     'F+10pc':      (365, [], 'fluence +10 %'),
 }
