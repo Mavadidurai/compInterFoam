@@ -89,6 +89,7 @@ private:
     scalar pocketTime_;              // simulation time of the last state update [s]
     scalar pocketTv_;                // vapour temperature (flux-weighted surface T) [K]
     scalar explosivePocketGain_;     // explosive-boiling mass added since the last take [kg]
+    bool pocketRhoLimitWarned_;      // pocketEOS vanDerWaals: rho_v limit warning given (once per run)
     // Local mode: one vapour column per radial bin (no radial vapour flow)
     scalarList pocketBinMass_;       // vapour mass per bin [kg]
     scalarList pocketBinDisp_;       // film displacement away from the glass per bin [m]

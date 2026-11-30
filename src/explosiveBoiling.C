@@ -123,6 +123,24 @@ Foam::explosiveBoiling::explosiveBoiling
             << " Enable the pocket or switch explosiveBoiling off."
             << exit(FatalIOError);
     }
+    // The default pocket EOS (idealSaturated) caps the vapour at p_sat and
+    // resets the bin mass to p_sat V/(R T): it deleted more than 98 % of the
+    // converted mass. The real-gas pocket keeps it.
+    const word pocketEOS =
+        controlDict.subOrEmptyDict("advancedInterfaceCapturing")
+            .subOrEmptyDict("confinedVapourPocket")
+            .getOrDefault<word>("pocketEOS", "idealSaturated");
+    if (pocketEOS != "vanDerWaals")
+    {
+        FatalIOErrorInFunction(dict)
+            << "explosiveBoiling.enabled is true but "
+            << "advancedInterfaceCapturing.confinedVapourPocket.pocketEOS is "
+            << pocketEOS << " (default idealSaturated): its saturation cap"
+            << " resets the pocket mass to p_sat V/(R T) and deletes the"
+            << " converted vapour. Set confinedVapourPocket.pocketEOS"
+            << " vanDerWaals or switch explosiveBoiling off."
+            << exit(FatalIOError);
+    }
     // The converted mass is pocket vapour. The pressure equation's
     // phase-change volume source (rho_metal/rho_gas - 1) dgdt would also
     // count it as gas expanding in the cell, with dgdt up to alpha/tau
