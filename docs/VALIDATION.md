@@ -50,6 +50,24 @@ The detailed test descriptions are in [VERIFICATION.md](VERIFICATION.md), the li
 3. No figure from a publication is reproduced; published values are re-plotted from the equations given in the sources, with the source named.
 4. Where something is an estimate, it says so.
 
+**Intended use and the quantities to compare.** A model is not validated in general. A validation claim holds for one quantity, under stated conditions, to a stated uncertainty, for a stated use. The same model can pass on one quantity and fail on another. The quantities below are therefore fixed here, from the intended use, before any measurement is seen.
+
+- **Intended use:** predict what a 71.4 nm titanium film on glass does under one 343 nm, 214 fs pulse at about 332 mJ/cm² (peak, before the glass): how fast the metal leaves the donor, and in what form.
+- **Validation domain:** that film and pulse, at fluences around the operating point. A comparison far from it, such as a threshold, says little about the operating point.
+
+| Quantity | Physics it tests | What the model can give today | Role |
+|---|---|---|---|
+| Film or jet front position and speed against time at about 332 mJ/cm², 0.3–2 ns (time-resolved imaging) | the vapour drive and the launch, at the operating point | 389.5 m/s near the axis at 315 ps, mesh-converged within about 1 % (§4); position to 2 ns on the coarse mesh | **primary** validation quantity |
+| Melting threshold fluence | optics and two-temperature heating at moderate temperature, which every later stage depends on | F0 ≈ 15 mJ/cm² from the 1-D sweep (§6), biased low: no latent heat of melting, and the Drude conductivity lowers it by about 8 % | **check of the inputs** (level 4) |
+| Diameter of the hole left in the donor | the tear of the dome wall | not yet: the tear depends on the radial cell size (§4) | secondary, after the tear is resolved (§10 step 5) |
+| Transfer (launch) threshold fluence | the physics near the critical point | the model's launch begins at about 92 mJ/cm², where the surface passes 0.9 T_c (§6). There, real titanium undergoes phase explosion, which the model leaves out, and the evaporation closures reach their 10,000 K cap | **diagnostic only**: a mismatch would show the missing physics, which is already known to be missing. Agreement would not validate the operating point, and disagreement would not invalidate it |
+| Arrival time, impact, deposit | flight and impact | not converged or not resolved (§4) | not compared until resolved |
+
+Rules for using them:
+1. **Fix the quantities, the conditions and the pass criterion (|E| ≲ u_val) before the data are seen.** Choosing afterwards the quantities that happen to agree is not validation.
+2. **Compare several quantities that test different mechanisms.** One agreeing quantity can hide errors that cancel. Here the missing stress waves would add push, and the Drude conductivity makes the surface too hot, which also adds push; a matching launch speed could come from both errors together. Agreement on the front position, the melting threshold and, later, the hole diameter is much harder to get by accident.
+3. **Report every comparison made, including the failed ones.**
+
 ---
 
 ## 3. Level 1: code verification
@@ -270,6 +288,7 @@ Of the 48 screened papers: 6 provide input data (level 3), 14 concern femtosecon
 - That the launch speed, separation time or droplet size are predictions of an experiment.
 - That the time of the tear, the speed and shape of the cap after about 7 ns, the fragments, the arrival time at the receiver, the impact speed or the impact pressure are mesh-converged.
 - Any shape or size of the deposit.
+- That agreement with a measured transfer threshold would validate the launch at the operating fluence, or that disagreement would invalidate it. The model's launch onset lies where its phase-explosion physics is missing (§2, §6).
 - Any number of the superseded reference run (191.7 m/s, separation at 13 ns, 0.254 µm³ droplet).
 
 ---
@@ -283,15 +302,16 @@ Validation compares a simulated quantity with a measured one, E = S − D, and j
 The steps run from the cheapest, which tests the inputs every later step depends on, to the only true validation.
 
 1. **Correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
-2. **Threshold test on titanium (sub-model validation, level 4). Tool built, first sweep done, no measurement yet.** Simulate single-pulse femtosecond irradiation of a thin titanium film at several fluences and compare the fluences at which the surface melts and at which the film is removed or launched with a published experiment. This tests the optics, the two-temperature model and the evaporation together, needs no new physics, and runs in 1-D (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`, `threshold_analyze.py`, `plot_threshold.py`; a run takes about 75 s).
+2. **Threshold test on titanium (sub-model validation, level 4). Tool built, first sweep done, no measurement yet.** Simulate single-pulse femtosecond irradiation of a thin titanium film at several fluences and compare with a published experiment (§2, quantities). **The melting threshold is the validation quantity:** it tests the optics and the two-temperature heating, which every later stage depends on. **A removal or launch threshold is a diagnostic only:** in this model it lies where the surface passes 0.9 T_c, in the range of the missing phase explosion. The test needs no new physics and runs in 1-D (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`, `threshold_analyze.py`, `plot_threshold.py`; a run takes about 75 s).
    - **Done:** a sweep at this case's own conditions (§6). These are predictions for step 4, not a validation.
    - **Needed:** the full text of a threshold experiment. The intended source (Kuzmin & Klekovkin, 2022) could not be read here. The test must then be rerun with that experiment's wavelength, pulse length, film thickness and optical constants. If the film is irradiated from the air side, the 1-D column also needs the substrate on the far side of the film, with the trapped-vapour pocket off.
 3. **Proxy validation on a measured LIFT case (level 5, other metal).** Rerun the solver with the metal, film, pulse and gap of a published femtosecond or picosecond LIFT experiment that reports the front speed against time, the transfer threshold or droplet sizes, with uncertainties. Gold is the best first choice, because its two-temperature parameters and liquid properties are well established. The candidate papers (§8; [LITERATURE.md §8](LITERATURE.md#8-lift-experiments-not-yet-compared)) must first be read in full, which automated access could not do. The solver only warns outside pulse widths of 0.1 fs to 10 ps, but it has only been exercised with femtosecond pulses; a nanosecond experiment needs new settings and tests.
-4. **System validation at the conditions of this case** (71.4 nm Ti on glass, 343 nm, 214 fs, 332 mJ/cm² before the glass, 12 µm gap). The quantities, in order of how far the simulation can be trusted:
-   - **film or jet front position and speed against time, 0.3–5 ns**, by time-resolved shadowgraphy (simulated: 389.5 m/s near the axis at 315 ps, mesh-converged; 0.44 µm at 1 ns, coarse mesh);
-   - **transfer threshold fluence** (needs runs at several fluences);
-   - **diameter of the hole left in the donor** (mesh-limited until step 5);
-   - **deposited volume and shape against fluence** (not resolvable until step 5).
+4. **System validation at the conditions of this case** (71.4 nm Ti on glass, 343 nm, 214 fs, 332 mJ/cm² before the glass, 12 µm gap). The quantities and their roles are fixed in §2:
+   - **primary: film or jet front position and speed against time at the operating fluence, 0.3–2 ns**, by time-resolved imaging. Simulated: 389.5 m/s near the axis at 315 ps (mesh-converged); 0.44 µm at 1 ns (coarse mesh). Whether the imaging can resolve sub-micrometre motion in the first nanoseconds to the needed accuracy depends on the set-up [not checked];
+   - **input check: the melting threshold** on the same film, if step 2 has no matching experiment;
+   - **secondary, after step 5: the diameter of the hole left in the donor**;
+   - **diagnostic only: the transfer threshold fluence.** In this model it falls where phase explosion is missing (§6), so it tests the missing physics, not the operating point;
+   - **not compared until step 5: the deposited volume and shape.**
 
    The fluence must be given the same way in the experiment and the simulation: the peak fluence F₀ before the glass, and the 1/e² radius.
 5. **Resolve the later stages before comparing them:** the tear on about 10–15 nm radial cells from about 3 ns; the impact on about 5 nm cells near the wall (§4); a solidification model for the deposit.
