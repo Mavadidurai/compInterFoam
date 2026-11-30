@@ -18,6 +18,21 @@ Solver changes are opt-in dictionary switches whose defaults reproduce today's r
 
 The design decision is recorded below.
 
+## Progress (30 Nov 2026)
+
+| Task | Status | Result |
+|---|---|---|
+| 1. Optics at 343 nm | **done** (f39d9e6) | the case's n = 1.7283, k = 2.8242 are Johnson & Christy (1974) interpolated to 343 nm; 1 − R = 0.57169, unchanged. Glass index 1.5463 unsourced (±0.09 → −2.8/+1.6 %) |
+| 2. Python reference closures | **done** (7c5784f) | `tools/closures/near_critical.py`, 8 tests (13 in the suite) |
+| 3. Solver option `saturationModel criticalEndpoint` | **done, reviewed** (94b410c, e68bddd) | solver p_sat equals the reference within 1.5e-7; default path byte-identical (439.2 / 485.7 m/s) |
+| 4. Sweep and gate G1 | **done** (0e9be85) | p_c = 0.36 / 0.72 / 1.44 GPa → 269.5 / 405.5 / 561.6 m/s at 1 ns: a 60 % range, about √p_c. **G1 tripped**: sourcing p_c is blocking (VALIDATION §10, item 0) |
+| 5. Marking the explosive layer | **done, reviewed** (d5140a4) | flood fill from the glass-side surface over cells above 8,082 K; serial and 4-process runs identical (62,010 cells, 64 marked, 0 differ); default path byte-identical |
+| 6. Conversion into pocket vapour | next | carries two review notes from Task 5 (marking order, seed threshold) |
+| 7. Real-gas pocket pressure | to do | |
+| 8. Phase-B sweep, gate G2, documentation | to do | |
+
+Open input needed from outside this work: a sourced critical pressure of titanium (and, for Task 6, a nucleation time).
+
 ## Design decision (three approaches)
 
 | Approach | What it does | For | Against |
