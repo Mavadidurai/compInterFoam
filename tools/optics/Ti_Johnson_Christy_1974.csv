@@ -1,0 +1,14 @@
+# Ti, room temperature. P. B. Johnson and R. W. Christy, Optical constants of transition metals: Ti, V, Cr, Mn, Fe, Co, Ni, and Pd, Phys. Rev. B 9, 5056-5070 (1974), https://doi.org/10.1103/PhysRevB.9.5056
+# Rows copied verbatim from https://refractiveindex.info/database/data/main/Ti/nk/Johnson.yml (read 30 Nov 2026), 0.292-0.413 um only
+wavelength_um,n,k
+0.292,1.40,2.36
+0.301,1.45,2.46
+0.311,1.50,2.57
+0.320,1.55,2.66
+0.332,1.61,2.74
+0.342,1.72,2.82
+0.354,1.82,2.87
+0.368,1.90,2.90
+0.381,1.99,2.93
+0.397,2.08,2.95
+0.413,2.14,2.98
