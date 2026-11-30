@@ -43,10 +43,13 @@ Checks:
      b. at every pocket line, the same with the pocket lines' own converted mass in place of pocketGain
         (also when explosiveBoiling is off).
      m_total,0 is m_start of the first pocket line. A restart difference is m_start of the first pocket line of a
-     log minus m_total of the last earlier pocket line (the vapour state is written in ASCII with writePrecision
-     digits; reported by name). Any mass the pocket loses by another mechanism (the saturation reset of pocketEOS
-     idealSaturated, for instance) makes this fail. The mass of cells beyond maxRadius, which never enters the
-     pocket, is reported by name.
+     log minus m_total of the last earlier pocket line (the vapour state read back on the restart against the
+     state the earlier run had when it wrote it). Each restart difference must be within RESTART_RTOL (1e-7)
+     relative to the larger of the two masses: the state is written in ASCII with writePrecision digits (8 in
+     these cases, rounding <= 5e-9 per bin). A larger difference (a state that was not restored, truncated or
+     altered) fails as "restart loss", with the log, the time and the masses. Any mass the pocket loses by another
+     mechanism (the saturation reset of pocketEOS idealSaturated, for instance) fails a or b. The mass of cells
+     beyond maxRadius, which never enters the pocket, is reported by name.
 The check fails when there is no vapourPocketEOS line or no line with vapour.
 
 Logs read: <case>/log.stage* in run order (the parts log.stageN.partK before log.stageN). A log that restarts
@@ -81,6 +84,9 @@ RHO_LIMIT = 0.99   # rho_v <= 0.99/b
 # pocketGain is logged with 12 digits, the pocket lines with 15: the sum over the pocket lines of a step and the
 # logged pocketGain differ by the 12-digit rounding (up to 5e-12 relative; 4.5e-12 measured)
 GAIN_RTOL = 1e-10
+# restart: the vapour state is written in ASCII at writePrecision (8 here), i.e. rounded to <= 5e-9 per bin;
+# measured 4.4e-9 (local, 1 ps), 1.5e-8 (local, overfill) and 2.2e-8 (uniform) of the pocket mass
+RESTART_RTOL = 1e-7
 
 
 def case_constants(case):
@@ -106,9 +112,11 @@ def read_events(case):
     ('eb', t, file index, pocketGain) for an explosiveBoiling balance line; records =
     [(bin, m, V, T, rho, limited, p_vdW, p)]. Also the warning count and the number of lines with limited bins
     per log file.
-    A log that starts with a restart drops the events of the earlier logs that it repeats: those after the
-    latest earlier vapourPocketEOS line whose m_total equals the m_start of its first line (the state it was
-    restarted from, to 1e-7) and before its first line."""
+    A log that starts with a restart and repeats steps of the earlier logs (an interrupted run, continued from
+    its last write: earlier events at or after its first line exist) drops the repeated events: those after the
+    latest earlier vapourPocketEOS line before its first line whose m_total equals the m_start of its first line
+    (the state it was restarted from, to RESTART_RTOL). Without repeated events nothing is dropped, so a
+    restart state that differs from the earlier run's state is never matched away (check 4 then fails on it)."""
     events, warnings, limited_per_file = [], [], []
     files = log_files(case)
     for k, f in enumerate(files):
@@ -132,13 +140,14 @@ def read_events(case):
             nlim += fl['limited bins'] > 0
             ev.append(('eos', float(m.group(1)), k, recs, fl))
         first = next((e for e in ev if e[0] == 'eos'), None)
-        if events and first is not None:
+        repeated = first is not None and any(e[1] >= first[1] * (1 - 1e-9) for e in events)
+        if repeated:
             m_start = first[4]['m_start']
             keep = len(events)
             for n in range(len(events) - 1, -1, -1):
                 e = events[n]
-                if e[0] == 'eos' and e[1] < first[1] and \
-                        abs(e[4]['m_total'] - m_start) <= 1e-7 * max(abs(m_start), abs(e[4]['m_total'])):
+                if e[0] == 'eos' and e[1] < first[1] * (1 - 1e-9) and \
+                        abs(e[4]['m_total'] - m_start) <= RESTART_RTOL * max(abs(m_start), abs(e[4]['m_total'])):
                     keep = n + 1
                     while keep < len(events) and events[keep][0] == 'eb' and events[keep][1] <= e[1] * (1 + 1e-9):
                         keep += 1   # the balance line of the step that ends at the restart time
@@ -146,6 +155,9 @@ def read_events(case):
             if keep < len(events):
                 print('note: %s restarts at t = %.9g; %d events of earlier logs after the restart state are dropped'
                       ' (repeated)' % (os.path.basename(f), first[1], len(events) - keep))
+            else:
+                print('note: %s repeats earlier steps but no earlier pocket line before t = %.9g holds its restart'
+                      ' state (m_start %.12g kg); nothing dropped' % (os.path.basename(f), first[1], m_start))
             del events[keep:]
         events += ev
         warnings.append(nw)
@@ -256,7 +268,17 @@ def main():
         if e[0] == 'eos':
             _, t, k, _, fl = e
             if last is not None and k != prev_file:
-                s_restart += fl['m_start'] - last[4]['m_total']
+                d = fl['m_start'] - last[4]['m_total']
+                ref = max(abs(fl['m_start']), abs(last[4]['m_total']))
+                rel = 0.0 if d == 0 else abs(d) / ref
+                ok_r = rel <= RESTART_RTOL
+                fails += not ok_r
+                print('%s: restart %s at t = %.9g: m_start %.12g kg against m_total %.12g kg of the last earlier'
+                      ' pocket line (t = %.9g): %s %.3g kg, rel. %.3g (limit %g)'
+                      % ('ok  ' if ok_r else 'FAIL', os.path.basename(files[k]), t, fl['m_start'],
+                         last[4]['m_total'], last[1], 'difference' if ok_r else 'RESTART LOSS', d, rel,
+                         RESTART_RTOL))
+                s_restart += d
                 n_restart += 1
             s_evap += fl['evaporated']
             s_conv += fl['converted']
