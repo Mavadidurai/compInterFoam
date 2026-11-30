@@ -47,6 +47,22 @@ class twoPhaseMixtureThermo
         
         //- Optional physical temperature ceiling for phase-change physics (K)
         scalar maxPhaseChangeTemperature_;
+
+        //- Saturation model (phaseChangeCoeffs.saturationModel):
+        //  false = clausiusClapeyron (default), true = criticalEndpoint
+        bool criticalEndpoint_;
+
+        //- Critical temperature T_c [K] (phaseChangeCoeffs.Tcritical);
+        //  0 if not given
+        scalar Tcritical_;
+
+        //- Critical pressure p_c [Pa] (phaseChangeCoeffs.pcritical);
+        //  0 if not given
+        scalar pcritical_;
+
+        //- Write phaseChangeSaturationPressure at every write time
+        //  (phaseChangeCoeffs.writeSaturationPressure, default false)
+        bool writeSaturationPressure_;
         
 
         //- Ideal-gas constant used in Hertz-Knudsen relation [J/(kg K)]
@@ -164,6 +180,23 @@ public:
         
         //- Return the minimum alpha threshold for phase change
         scalar phaseChangeAlphaMin() const;
+
+        //- Highest temperature at which the evaporation closures (saturation
+        //  pressure, Hertz-Knudsen flux, recoil) are evaluated [K]:
+        //  Tcritical under saturationModel criticalEndpoint, otherwise
+        //  advancedInterfaceCapturing.maxPhysicalTemperature
+        scalar closureTemperatureLimit() const
+        {
+            return criticalEndpoint_ ? Tcritical_ : maxPhaseChangeTemperature_;
+        }
+
+        //- Critical temperature [K] (phaseChangeCoeffs.Tcritical);
+        //  fatal error if it was not given
+        scalar criticalTemperature() const;
+
+        //- Critical pressure [Pa] (phaseChangeCoeffs.pcritical);
+        //  fatal error if it was not given
+        scalar criticalPressure() const;
         //- Access kinematic viscosities read from transportProperties
         const dimensionedScalar& nu1() const { return nu1_; }
         const dimensionedScalar& nu2() const { return nu2_; }

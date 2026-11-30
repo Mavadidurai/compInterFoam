@@ -672,7 +672,10 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
     const scalarField& temperatureField = temperature.primitiveField();
     const scalarField& massFluxField = massFlux.primitiveField();
 
-    const scalar maxPhysicalT = maxPhysicalTemperature_.value();
+    // Same temperature limit as the saturation pressure and the evaporation
+    // flux: maxPhysicalTemperature, or Tcritical under saturationModel
+    // criticalEndpoint (phaseChangeCoeffs)
+    const scalar closureTlimit = mixture_.closureTemperatureLimit();
     
     const scalar alphaWindow = Foam::max(alphaMax_ - alphaMin_, Foam::SMALL);
     const scalar invAlphaWindow = 1.0/alphaWindow;
@@ -776,7 +779,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
         }
 
         const scalar Tlocal = Foam::max(temperatureField[cellI], scalar(0));
-        const scalar Tactive = Foam::min(Tlocal, maxPhysicalT);
+        const scalar Tactive = Foam::min(Tlocal, closureTlimit);
 
         localMaxInterfaceTemp = Foam::max(localMaxInterfaceTemp, Tactive);
         localMinInterfaceTemp = Foam::min(localMinInterfaceTemp, Tactive);
