@@ -121,6 +121,23 @@ class twoPhaseMixtureThermo
         //- Surface tension model
         mutable autoPtr<surfaceTensionModel> sigmaModel_;
 
+        //- Explosive boiling (explosiveBoiling): volumetric conversion rate
+        //  m_dot/rho_metal [1/s] per cell, included in dgdt_ and
+        //  phaseChangeVolumetricRate_. Empty while the field
+        //  explosiveBoilingMassSource is not registered (disabled).
+        scalarField explosiveRate_;
+
+        //- Latent heat removed from the lattice by explosive boiling,
+        //  sum(L(T_l) m_dot V) [W], at the last correct()
+        scalar explosiveLatentPower_;
+
+        //- Add the explosive-boiling conversion (field
+        //  explosiveBoilingMassSource m_dot [kg/(m3 s)], if registered) to
+        //  dgdt_, phaseChangeVolumetricRate_ and, as the latent-heat sink
+        //  L(T_l) m_dot, to phaseChangeSource_. Called by correct() after
+        //  computeMassTransfer().
+        void addExplosiveBoiling();
+
         //- Refresh cached two-temperature properties from the control dictionary
         void updateTwoTemperatureCache();
 public:
@@ -234,6 +251,18 @@ public:
         const volScalarField& dgdt() const
         {
             return dgdt_;
+        }
+        //- Explosive-boiling part of dgdt [1/s] per cell (empty when
+        //  explosive boiling is not enabled)
+        const scalarField& explosiveVolumetricRate() const
+        {
+            return explosiveRate_;
+        }
+        //- Latent heat removed by explosive boiling at the last correct(),
+        //  sum(L(T_l) m_dot V) [W] over all processors
+        scalar explosiveLatentPower() const
+        {
+            return explosiveLatentPower_;
         }
         //- Access physical phase-change mass flux [kg/(m^2 s)]
         const volScalarField& phaseChangeMassFlux() const

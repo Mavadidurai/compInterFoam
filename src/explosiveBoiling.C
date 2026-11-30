@@ -54,12 +54,33 @@ Foam::explosiveBoiling::explosiveBoiling
         mesh,
         dimensionedScalar(dimless, Zero)
     ),
-    nMarked_(0)
+    massSource_
+    (
+        IOobject
+        (
+            "explosiveBoilingMassSource",
+            mesh.time().timeName(),
+            mesh,
+            IOobject::NO_READ,   // recomputed at the start of every step
+            IOobject::NO_WRITE,
+            false   // registered (and written) only when enabled, below
+        ),
+        mesh,
+        dimensionedScalar(dimDensity/dimTime, Zero)
+    ),
+    nMarked_(0),
+    converted_(0),
+    latentCorrectors_(20),
+    latentTolerance_(1e-4),
+    latentCorrections_(0),
+    latentChange_(0)
 {
     const dictionary& dict = controlDict.subOrEmptyDict("explosiveBoiling");
     enabled_ = dict.getOrDefault<Switch>("enabled", false);
     Tspinodal_ = dict.getOrDefault<scalar>("Tspinodal", 8082.0);
     tau_ = dict.getOrDefault<scalar>("tau", 1e-12);
+    latentCorrectors_ = dict.getOrDefault<label>("latentCorrectors", 20);
+    latentTolerance_ = dict.getOrDefault<scalar>("latentTolerance", 1e-4);
 
     if (!enabled_)
     {
@@ -80,6 +101,21 @@ Foam::explosiveBoiling::explosiveBoiling
             << " are both true in controlDict. They model the same process;"
             << " switch one of them off." << exit(FatalIOError);
     }
+    // The converted metal becomes vapour of the trapped-vapour pocket; without
+    // the pocket it would leave the metal without going anywhere.
+    const bool pocket =
+        controlDict.subOrEmptyDict("advancedInterfaceCapturing")
+            .subOrEmptyDict("confinedVapourPocket")
+            .getOrDefault<Switch>("enabled", false);
+    if (!pocket)
+    {
+        FatalIOErrorInFunction(dict)
+            << "explosiveBoiling.enabled is true but "
+            << "advancedInterfaceCapturing.confinedVapourPocket.enabled is not:"
+            << " the converted metal goes into the trapped-vapour pocket."
+            << " Enable the pocket or switch explosiveBoiling off."
+            << exit(FatalIOError);
+    }
     if (!(Tspinodal_ > 0) || !(tau_ > 0))
     {
         FatalIOErrorInFunction(dict)
@@ -89,10 +125,14 @@ Foam::explosiveBoiling::explosiveBoiling
 
     layer_.writeOpt(IOobject::AUTO_WRITE);
     layer_.checkIn();
+    massSource_.writeOpt(IOobject::AUTO_WRITE);
+    massSource_.checkIn();
 
     Info<< "explosiveBoiling: enabled, Tspinodal " << Tspinodal_
-        << " K, tau " << tau_ << " s (marking only: the layer is written as "
-        << layer_.name() << ", the solution is not changed)" << endl;
+        << " K, tau " << tau_ << " s: the glass-side layer above Tspinodal"
+        << " is converted into pocket vapour at alpha rho/max(tau, dt), with"
+        << " the latent heat L(T_l); fields " << layer_.name() << " and "
+        << massSource_.name() << endl;
 }
 
 
@@ -116,28 +156,97 @@ void Foam::explosiveBoiling::markLayer
     const scalarField& T = Tl.primitiveField();
     const label nCells = mesh_.nCells();
 
+    const labelUList& own = mesh_.faceOwner();
+    const label nInternal = mesh_.nInternalFaces();
+    const label nFaces = mesh_.nFaces();
+
+    // Seeds must lie at the glass-side surface itself: a face neighbour with
+    // alpha <= 0.5 on the glass side (outward face normal along
+    // confinedVapourDirection). The glass-side surface test alone (grad
+    // alpha towards the glass) also holds below a partly converted surface
+    // cell: the 1-D columns of Task 6 seeded the second metal cell under a
+    // surface cell that had cooled below Tspinodal, i.e. converted metal
+    // that is covered by liquid. This condition is used for the marking
+    // only (the pocket keeps isGlassSideSurfaceCell as it is).
+    boolList gasOnGlassSide(nCells, false);
+    {
+        vector dir =
+            mesh_.time().controlDict()
+                .subOrEmptyDict("advancedInterfaceCapturing")
+                .getOrDefault<vector>("confinedVapourDirection", vector(0, 1, 0));
+        dir /= Foam::max(Foam::mag(dir), VSMALL);
+
+        const labelUList& nei = mesh_.faceNeighbour();
+        const vectorField& Sf = mesh_.faceAreas();
+        for (label facei = 0; facei < nInternal; ++facei)
+        {
+            const scalar sd = (Sf[facei] & dir);
+            const scalar tol = 1e-6*Foam::mag(Sf[facei]);
+            if (sd > tol && a[nei[facei]] <= 0.5)
+            {
+                gasOnGlassSide[own[facei]] = true;
+            }
+            if (sd < -tol && a[own[facei]] <= 0.5)
+            {
+                gasOnGlassSide[nei[facei]] = true;
+            }
+        }
+        forAll(alpha.boundaryField(), patchi)
+        {
+            const fvPatchScalarField& ap = alpha.boundaryField()[patchi];
+            if (!ap.coupled())
+            {
+                continue;
+            }
+            const scalarField aNbr(ap.patchNeighbourField());
+            const labelUList& fc = ap.patch().faceCells();
+            const label start = ap.patch().start();
+            forAll(fc, i)
+            {
+                const label facei = start + i;
+                if
+                (
+                    (Sf[facei] & dir) > 1e-6*Foam::mag(Sf[facei])
+                 && aNbr[i] <= 0.5
+                )
+                {
+                    gasOnGlassSide[fc[i]] = true;
+                }
+            }
+        }
+    }
+
     // Cells that may belong to the layer, and the seeds
     boolList candidate(nCells, false);
     boolList marked(nCells, false);
     DynamicList<label> front;
+    label nSeeds = 0;
+    label nRejected = 0;   // glass-side surface test true, no gas above
     for (label celli = 0; celli < nCells; ++celli)
     {
         candidate[celli] = a[celli] > 0.5 && T[celli] > Tspinodal_;
         if (candidate[celli] && aic.isGlassSideSurfaceCell(celli))
         {
-            marked[celli] = true;
-            front.append(celli);
+            if (gasOnGlassSide[celli])
+            {
+                marked[celli] = true;
+                front.append(celli);
+                ++nSeeds;
+            }
+            else
+            {
+                ++nRejected;
+            }
         }
     }
+    reduce(nSeeds, sumOp<label>());
+    reduce(nRejected, sumOp<label>());
 
     // Flood fill through faces. Within a processor: breadth first over the
     // internal faces. Across coupled (processor, cyclic) faces: swap the
     // owner-cell marks and continue from newly reached cells, until no cell
     // changes on any processor.
     const labelListList& cellCells = mesh_.cellCells();
-    const labelUList& own = mesh_.faceOwner();
-    const label nInternal = mesh_.nInternalFaces();
-    const label nFaces = mesh_.nFaces();
     boolList faceMark(nFaces, false);
     label nPasses = 0;
 
@@ -206,7 +315,83 @@ void Foam::explosiveBoiling::markLayer
     Info<< "explosiveBoiling: t = " << mesh_.time().value()
         << "  layer cells = " << nMarked_
         << "  layer volume = " << vol << " m3"
-        << "  fill passes = " << nPasses << endl;
+        << "  fill passes = " << nPasses
+        << "  seeds = " << nSeeds
+        << "  rejected seeds (no gas on the glass side) = " << nRejected
+        << endl;
+}
+
+
+void Foam::explosiveBoiling::update
+(
+    const volScalarField& alpha,
+    const volScalarField& Tl,
+    const advancedInterfaceCapturing& aic,
+    const volScalarField& rhoMetal
+)
+{
+    if (!enabled_)
+    {
+        return;
+    }
+
+    markLayer(alpha, Tl, aic);
+    latentCorrections_ = 0;
+    latentChange_ = 0;
+
+    // m_dot = alpha rho/tau, limited to the metal present: m_dot dt is at
+    // most alpha rho (rate 1/max(tau, dt))
+    const scalar dt = mesh_.time().deltaTValue();
+    const scalar rate = 1.0/Foam::max(tau_, dt);
+
+    const scalarField& L = layer_.primitiveField();
+    const scalarField& a = alpha.primitiveField();
+    const scalarField& rho = rhoMetal.primitiveField();
+    const scalarField& V = mesh_.V().field();
+    scalarField& S = massSource_.primitiveFieldRef();
+    scalar m = 0;
+    forAll(S, celli)
+    {
+        if (L[celli] > 0.5)
+        {
+            const scalar ac =
+                Foam::min(Foam::max(a[celli], scalar(0)), scalar(1));
+            S[celli] = ac*rho[celli]*rate;
+            m += S[celli]*V[celli];
+        }
+        else
+        {
+            S[celli] = 0;
+        }
+    }
+    massSource_.correctBoundaryConditions();
+    converted_ = returnReduce(m, sumOp<scalar>())*dt;
+}
+
+
+void Foam::explosiveBoiling::report
+(
+    const scalar latent,
+    const scalar pocketGain
+) const
+{
+    if (!enabled_)
+    {
+        return;
+    }
+
+    // 12 digits: tools/benchmarks/check_explosive_balance.py sums these
+    // values over all steps and compares them to 1e-6
+    OSstream& os = Info.stream();
+    const label oldPrecision = os.precision(12);
+    Info<< "explosiveBoiling: t = " << mesh_.time().value()
+        << "  converted = " << converted_ << " kg"
+        << "  latent = " << latent << " J"
+        << "  pocketGain = " << pocketGain << " kg"
+        << "  dt = " << mesh_.time().deltaTValue() << " s"
+        << "  latent corrections = " << latentCorrections_
+        << " (change " << latentChange_ << ")" << endl;
+    os.precision(oldPrecision);
 }
 
 

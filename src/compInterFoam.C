@@ -1529,9 +1529,10 @@ int main(int argc, char *argv[])
 
     const volScalarField& phaseChangeSource = mixture.phaseChangeSource();
 
-    // Explosive boiling of the superheated glass-side layer (marking only:
-    // the field explosiveLayer, the solution is unchanged). Needs the
-    // glass-side surface test of the advanced interface capturing.
+    // Explosive boiling of the superheated glass-side layer: marking (field
+    // explosiveLayer) and conversion into vapour of the trapped-vapour
+    // pocket, with its latent heat (field explosiveBoilingMassSource). Needs
+    // the glass-side surface test of the advanced interface capturing.
     explosiveBoiling explosive(mesh, runTime.controlDict());
     if (explosive.enabled() && !pInterfaceCapturing.valid())
     {
@@ -1539,6 +1540,11 @@ int main(int argc, char *argv[])
             << "explosiveBoiling.enabled needs the advanced interface "
             << "capturing (useAdvancedInterfaceCapturing true): the layer "
             << "starts at its glass-side surface cells" << exit(FatalError);
+    }
+    if (explosive.enabled())
+    {
+        // the latent heat L(T) needs T_c: stop now, not at the first layer
+        (void)mixture.criticalTemperature();
     }
     
     // Reference to psi fields (needed for compressibility)
@@ -1677,6 +1683,18 @@ int main(int argc, char *argv[])
         // Refresh cached two-temperature properties in case the model updated
         mixture.setClTTM(ttm.Cl());
 
+        // Explosive boiling: mark the layer from the state at the START of
+        // the step (alpha1 and Tl are still those of the end of the last
+        // step) and set the conversion rate m_dot of this step, before the
+        // phase change of the first outer iteration. The mass and energy
+        // sinks of the step (twoPhaseMixtureThermo::correct(), alphaSuSp.H,
+        // the pocket) act on this layer.
+        scalar explosiveLatent = 0;   // latent heat of the final lattice solve [J]
+        if (explosive.enabled())
+        {
+            explosive.update(alpha1, ttm.Tl(), pInterfaceCapturing(), rho1);
+        }
+
     // --- Pressure-velocity PIMPLE corrector loop
 
 while (pimple.loop())
@@ -1707,6 +1725,51 @@ while (pimple.loop())
         
         mixture.setClTTM(ttm.Cl());
     }
+    // Latent heat of explosive boiling. The sink L(T_l) m_dot is explicit:
+    // phaseChangeSource was set (mixture.correct() at the end of TEqn.H)
+    // with the T_l from before the lattice solve. In the final outer
+    // iteration of a step that converts metal, the thermal update is
+    // repeated until the latent heat changes by less than
+    // explosiveBoiling.latentTolerance (at most latentCorrectors times), so
+    // that L is evaluated at the step's final T_l. The latent heat of the
+    // step is the one of the last lattice solve (the solves start from the
+    // old time, so only the last one counts).
+    if (explosive.enabled() && pimple.finalIter())
+    {
+        scalar latentUsed = mixture.explosiveLatentPower();
+        if (explosive.nMarked() > 0)
+        {
+            label nCorr = 0;
+            scalar change = 0;
+            while (true)
+            {
+                latentUsed = mixture.explosiveLatentPower();
+                mixture.correct();   // L at the T_l of the last solve
+                const scalar latentNow = mixture.explosiveLatentPower();
+                change =
+                    mag(latentNow - latentUsed)
+                   /Foam::max
+                    (
+                        Foam::max(mag(latentNow), mag(latentUsed)),
+                        VSMALL
+                    );
+                if
+                (
+                    change <= explosive.latentTolerance()
+                 || nCorr >= explosive.latentCorrectors()
+                )
+                {
+                    break;
+                }
+                ++nCorr;
+                #include "TEqn.H"
+                ttm.solve(QLaser, phaseChangeSource, gasMetalHeatFlux);
+                mixture.setClTTM(ttm.Cl());
+            }
+            explosive.setLatentCorrection(nCorr, change);
+        }
+        explosiveLatent = latentUsed*runTime.deltaTValue();
+    }
         // NOTE: T is intentionally NOT overwritten with Tl here.  TEqn.H
         // already projects T -> Tl in metal-dominated cells (alpha1 > 0.9).
         // Overwriting the whole field discarded the solved gas/vapour
@@ -1730,14 +1793,6 @@ while (pimple.loop())
         }
     }
     
-    // Mark the explosive layer once per time step, in the final outer
-    // iteration: alpha and Tl do not change after this point of the step,
-    // so the written explosiveLayer, alpha.metal and Tl belong together.
-    if (explosive.enabled() && pimple.finalIter())
-    {
-        explosive.markLayer(alpha1, ttm.Tl(), pInterfaceCapturing());
-    }
-
     mixture.correct();
 
     if (useAdvancedCapturing && pInterfaceCapturing.valid())
@@ -1956,6 +2011,25 @@ if (liftPhysics.valid() && liftPhysics->breakupEnabled())
             enableLiftProcessTracker,
             laser
         );
+
+        // Explosive boiling: balance line of the step. At a write time the
+        // layer is marked once more from the final state of the step, so
+        // the written explosiveLayer belongs to the written alpha.metal and
+        // Tl (it is the layer the next step converts); the written
+        // explosiveBoilingMassSource is the source of the step that ends
+        // here, i.e. of the layer marked at its start.
+        if (explosive.enabled())
+        {
+            explosive.report
+            (
+                explosiveLatent,
+                pInterfaceCapturing->takeExplosivePocketGain()
+            );
+            if (runTime.writeTime())
+            {
+                explosive.markLayer(alpha1, ttm.Tl(), pInterfaceCapturing());
+            }
+        }
 
         // Write additional model fields and data
         if (runTime.write())

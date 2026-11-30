@@ -88,6 +88,7 @@ private:
     label  pocketTimeIndex_;         // time index of the last state update
     scalar pocketTime_;              // simulation time of the last state update [s]
     scalar pocketTv_;                // vapour temperature (flux-weighted surface T) [K]
+    scalar explosivePocketGain_;     // explosive-boiling mass added since the last take [kg]
     // Local mode: one vapour column per radial bin (no radial vapour flow)
     scalarList pocketBinMass_;       // vapour mass per bin [kg]
     scalarList pocketBinDisp_;       // film displacement away from the glass per bin [m]
@@ -129,6 +130,14 @@ public:
     //  test of the trapped-vapour pocket; uses the data of the last
     //  updateGlassSideSurface().
     bool isGlassSideSurfaceCell(label cellI) const;
+    //- Converted (explosive-boiling) mass added to the pocket since the
+    //  last call [kg]; resets the sum
+    scalar takeExplosivePocketGain()
+    {
+        const scalar gain = explosivePocketGain_;
+        explosivePocketGain_ = 0;
+        return gain;
+    }
     // Access functions
     const volScalarField& recoilPressure() const { return recoilPressure_; }
     dimensionedScalar meltingTemperature() const { return meltingTemp_; }

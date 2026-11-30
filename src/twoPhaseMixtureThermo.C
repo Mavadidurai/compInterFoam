@@ -130,7 +130,9 @@ Foam::twoPhaseMixtureThermo::twoPhaseMixtureThermo
     rho1_("rho1", dimDensity, 0.0),
     rho2_("rho2", dimDensity, 0.0),
     ClTTM_("ClTTM", dimEnergy/dimVolume/dimTemperature, 0.0),
-    sigmaModel_(nullptr)
+    sigmaModel_(nullptr),
+    explosiveRate_(),
+    explosiveLatentPower_(0)
 {
     const dictionary& transportDict =
         U.mesh().lookupObject<dictionary>("transportProperties");
@@ -988,6 +990,9 @@ void Foam::twoPhaseMixtureThermo::correct()
     phaseChangeMassFlux_.correctBoundaryConditions();
     // Compute mass-transfer rate [1/s]
     dgdt_ = computeMassTransfer()();
+    // explosive boiling of the glass-side layer (after computeMassTransfer:
+    // its latent heat must not be converted back into mass there)
+    addExplosiveBoiling();
     dgdt_.correctBoundaryConditions();
    if (debug)
     {
@@ -1542,6 +1547,72 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
         // convention (see alphaSuSp.H).
         phaseChangeVolumetricRate_[cellI] = j_net*gradMag/rho1_.value();
     }
+}
+void Foam::twoPhaseMixtureThermo::addExplosiveBoiling()
+{
+    const fvMesh& mesh = T_.mesh();
+    const volScalarField* SPtr =
+        mesh.findObject<volScalarField>("explosiveBoilingMassSource");
+    if (!SPtr)
+    {
+        explosiveRate_.clear();
+        explosiveLatentPower_ = 0;
+        return;
+    }
+    const volScalarField* TlPtr = mesh.findObject<volScalarField>("Tl");
+    if (!TlPtr)
+    {
+        FatalErrorInFunction
+            << "explosive boiling needs the lattice temperature Tl of the"
+            << " two-temperature model" << exit(FatalError);
+    }
+
+    // m_dot [kg/(m3 s)], set by explosiveBoiling::update() at the start of
+    // the step and held for the whole step
+    const scalarField& S = SPtr->primitiveField();
+    const scalarField& Tl = TlPtr->primitiveField();
+    const scalarField& a1 = alpha1().primitiveField();
+    const tmp<volScalarField> tRhoMetal(thermo1_->rho());
+    const scalarField& rhoMetal = tRhoMetal().primitiveField();
+    const scalarField& V = mesh.V().field();
+    const scalar Tc = criticalTemperature();
+    const scalar Cl = ClTTM_.value();
+
+    explosiveRate_.setSize(S.size());
+    explosiveRate_ = 0;
+    scalar latentPower = 0;
+    forAll(S, celli)
+    {
+        if (S[celli] <= 0)
+        {
+            continue;
+        }
+        // mass: volumetric rate m_dot/rho_metal [1/s] (alpha sink, pressure
+        // volume source if phaseChangeVolumeSource is on, pocket inflow)
+        const scalar r = S[celli]/Foam::max(rhoMetal[celli], SMALL);
+        explosiveRate_[celli] = r;
+        phaseChangeVolumetricRate_[celli] += r;
+        dgdt_[celli] += r;
+
+        // energy: latent heat L(T_l) m_dot [W/m3]. The two-temperature model
+        // removes alpha*Cl*phaseChangeSource per unit cell volume, so the
+        // temperature rate is divided by alpha here: the lattice loses
+        // exactly L m_dot V per cell.
+        const scalar a =
+            Foam::min(Foam::max(a1[celli], scalar(0)), scalar(1));
+        if (a > VSMALL && Cl > SMALL)
+        {
+            const scalar q =
+                nearCritical::latent_heat_watson
+                (
+                    Tl[celli], latentHeat_, T_vapor_, Tc
+                )*S[celli];
+            phaseChangeSource_[celli] -= q/(Cl*a);
+            latentPower += q*V[celli];
+        }
+    }
+    phaseChangeSource_.correctBoundaryConditions();
+    explosiveLatentPower_ = returnReduce(latentPower, sumOp<scalar>());
 }
 Foam::tmp<Foam::volScalarField>
 Foam::twoPhaseMixtureThermo::computeMassTransfer() const

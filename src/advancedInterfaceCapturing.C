@@ -164,6 +164,7 @@ advancedInterfaceCapturing::advancedInterfaceCapturing
     pocketTimeIndex_(-1),
     pocketTime_(mesh.time().value()),
     pocketTv_(0),
+    explosivePocketGain_(0),
     pocketSavedMode_(),
     pocketSavedBinWidth_(0),
     glassSideGradAlpha_(),
@@ -1199,9 +1200,37 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             const scalarField& dgdtF = mixture_.dgdt().primitiveField();
             const tmp<volScalarField> tRhoMetalField(mixture_.thermo1().rho());
             const scalarField& rhoMetalF = tRhoMetalField().primitiveField();
+            // Explosive boiling (explosiveBoiling): dgdt also holds the
+            // conversion rate of the superheated layer; that part enters the
+            // pocket below from every converted cell (not only the glass-side
+            // surface), as m_dot V with m_dot = explosiveBoilingMassSource,
+            // and is excluded from the evaporated mass here.
+            const scalarField& explRate = mixture_.explosiveVolumetricRate();
+            const bool explActive = (explRate.size() == mesh_.nCells());
+            const volScalarField* explSPtr =
+                explActive
+              ? mesh_.findObject<volScalarField>("explosiveBoilingMassSource")
+              : nullptr;
+            if (explActive && !explSPtr)
+            {
+                FatalErrorInFunction
+                    << "explosive boiling is active but the field "
+                    << "explosiveBoilingMassSource is not registered"
+                    << exit(FatalError);
+            }
             auto evaporatedMassRate = [&](label i) -> scalar
             {
-                return Foam::max(dgdtF[i], scalar(0))*rhoMetalF[i]*Vc[i];
+                scalar g = dgdtF[i];
+                if (explActive)
+                {
+                    g -= explRate[i];
+                }
+                return Foam::max(g, scalar(0))*rhoMetalF[i]*Vc[i];
+            };
+            // converted mass per cell [kg/s]
+            auto explosiveMassRate = [&](label i) -> scalar
+            {
+                return (*explSPtr)[i]*Vc[i];
             };
             // unmodified p_sat(T) published by the phase-change model; the
             // stored mass flux may be scaled or capped
@@ -1274,8 +1303,12 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 const scalar r = radial(x);
                 return r < rMaxB ? Foam::min(nB - 1, label(r/dr)) : label(-1);
             };
+            // evapB: evaporated mass rate only, the weight of the bin's p_sat
+            // (TjAB also holds the converted mass, the weight of its T_v);
+            // explB: converted (explosive-boiling) mass rate
             scalarList mdotB(nB, Zero), areaB(nB, Zero), TAB(nB, Zero),
-                TjAB(nB, Zero), pSatAB(nB, Zero), mUB(nB, Zero), mmB(nB, Zero);
+                TjAB(nB, Zero), pSatAB(nB, Zero), mUB(nB, Zero), mmB(nB, Zero),
+                evapB(nB, Zero), explB(nB, Zero);
             forAll(Cc, i)
             {
                 const label b = bin(Cc[i]);
@@ -1298,6 +1331,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 mdotB[b] += mdotCell;
                 TAB[b] += T*mdotCell;
                 TjAB[b] += mdotCell;
+                evapB[b] += mdotCell;
                 // weighted by the evaporated mass rate (as T_v):
                 // area weighting let cool partial cells pull the bin's p_sat
                 // far below the hot surface's value
@@ -1312,6 +1346,24 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                        /Foam::max(Foam::mag(evaporationCoeff), SMALL)*mdotCell;
                 }
             }
+            if (explActive)
+            {
+                // converted metal of the layer, at its lattice temperature
+                forAll(Cc, i)
+                {
+                    const label b = bin(Cc[i]);
+                    if (b < 0) continue;   // beyond maxRadius: no bin
+                    const scalar mdotCell = explosiveMassRate(i);
+                    if (mdotCell <= 0) continue;
+                    const scalar T = Foam::max(temperatureField[i], scalar(1));
+                    mdotB[b] += mdotCell;
+                    explB[b] += mdotCell;
+                    TAB[b] += T*mdotCell;
+                    TjAB[b] += mdotCell;
+                }
+                Pstream::listCombineReduce(explB, plusEqOp<scalar>());
+            }
+            Pstream::listCombineReduce(evapB, plusEqOp<scalar>());
             Pstream::listCombineReduce(mdotB, plusEqOp<scalar>());
             Pstream::listCombineReduce(areaB, plusEqOp<scalar>());
             Pstream::listCombineReduce(TAB, plusEqOp<scalar>());
@@ -1334,6 +1386,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             {
                 if (newStep)
                 {
+                    explosivePocketGain_ += explB[b]*dtStep;
                     pocketBinMass_[b] += mdotB[b]*dtStep;
                     pocketBinDisp_[b] +=
                         (mmB[b] > VSMALL ? mUB[b]/mmB[b] : 0)*dtStep;
@@ -1352,9 +1405,9 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 // a current p_sat estimate, i.e. evaporation in this bin now.
                 // Without one (e.g. the phase-change window has ended) the
                 // stored vapour keeps its ideal-gas pressure.
-                if (TjAB[b] > VSMALL)
+                if (evapB[b] > VSMALL)
                 {
-                    const scalar pSat = pSatAB[b]/TjAB[b];
+                    const scalar pSat = pSatAB[b]/evapB[b];
                     pB[b] = Foam::min(pSat, pIdeal);
                     if (newStep && pIdeal > pSat)
                     {
@@ -1455,8 +1508,25 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                     rEvap = Foam::max(rEvap, radial(Cc[i]));
                 }
             }
+            // converted metal of the explosive layer (every converted cell)
+            scalar mdotExpl = 0, TAExpl = 0;
+            if (explActive)
+            {
+                forAll(Cc, i)
+                {
+                    const scalar mdotCell = explosiveMassRate(i);
+                    if (mdotCell <= 0) continue;
+                    mdotExpl += mdotCell;
+                    TAExpl +=
+                        Foam::max(temperatureField[i], scalar(1))*mdotCell;
+                    rEvap = Foam::max(rEvap, radial(Cc[i]));
+                }
+                reduce(mdotExpl, sumOp<scalar>());
+                reduce(TAExpl, sumOp<scalar>());
+            }
             reduce(mdot, sumOp<scalar>());
             reduce(rEvap, maxOp<scalar>());
+            mdot += mdotExpl;   // both are sums over all processors
             const scalar rP = Foam::max(pocketRadius_, rEvap);
 
             // pass 2: pocket area, surface temperature, saturation cap, film velocity
@@ -1504,6 +1574,14 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             reduce(evapA, sumOp<scalar>());
             reduce(mU, sumOp<scalar>());
             reduce(mm, sumOp<scalar>());
+            // vapour temperature weighted by the evaporated and the
+            // converted mass; p_sat stays weighted by the evaporated mass
+            // (evapA)
+            if (explActive)
+            {
+                TA += TAExpl;
+                TjA += mdotExpl;
+            }
 
             // advance the 0-D state by the simulation time elapsed since the
             // last update (robust to alpha sub-cycles and repeated calls)
@@ -1512,6 +1590,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             if (newStep)
             {
                 const scalar dtStep = tNow - pocketTime_;
+                explosivePocketGain_ += mdotExpl*dtStep;
                 pocketMass_ += mdot*dtStep;
                 pocketDisp_ += (mm > VSMALL ? mU/mm : 0)*dtStep;
                 pocketRadius_ = rP;
