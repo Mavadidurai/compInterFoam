@@ -201,7 +201,7 @@ Each added equation was tested on its own. Selected results below; [VERIFICATION
 | Viscosity | decay of a pipe flow with an exact solution | −0.12 % |
 | Moving film | a film moving as a whole at 170 m/s must keep its velocity and pressure | velocity exact, pressure within 0.1 %, metal volume exact |
 | Drop oscillation | frequency of an oscillating drop against Lamb's solution | −12.9 % → −10.5 % as the mesh is refined; damping too weak (open point) |
-| Drop impact | 0.22 µm drop at 495 m/s on a wall, largest spread against correlations (1.86–2.26) | 2.60 → 2.50 → PENDING at 20 / 40 / 80 cells per diameter (open point); on the 49 × 71 nm cells of the coarse mesh the drop is smeared below α = 0.5 |
+| Drop impact | 0.22 µm drop at 495 m/s on a wall, largest spread against correlations (1.86–2.26) | 2.60 → 2.50 → 2.50 at 20 / 40 / 80 cells per diameter: converged, but 10–34 % above (open point); on the 49 × 71 nm cells of the coarse mesh the drop is smeared below α = 0.5 |
 
 ![1-D column: solver against the independent finite-difference code](figures/verification/ttm_column_vs_fd.png)
 

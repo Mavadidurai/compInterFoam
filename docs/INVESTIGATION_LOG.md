@@ -347,7 +347,7 @@ Three set-up errors were found and fixed before the runs that are reported:
 - **Domain.** On L1's cells, 77 % of the metal left through the open side of a 0.6 µm domain. Those cases now use a 2 µm domain, and the metal is conserved (+4e-6 over 6 ns).
 
 **Results** (detail in VERIFICATION §2.5):
-- **The resolved drop behaves as a drop should.** It spreads to β_max = 2.60 (D/Δ = 20), 2.50 (40) and PENDING (80) at θ = 90°, pulls back into a drop and conserves its metal. β_max is 10–35 % above the correlations (1.86–2.26) [reason not established].
+- **The resolved drop behaves as a drop should.** It spreads to β_max = 2.60 (D/Δ = 20), 2.50 (40) and 2.50 (80) at θ = 90°, pulls back into a drop and conserves its metal. β_max is mesh-converged at about 2.49 (after the half-cell correction), 10–34 % above the correlations (1.86–2.26) [reason not established]. The film at the centre during the recoil is not converged: it is 12–14 nm at its thinnest on D/Δ = 20 and 40, but 5 nm on D/Δ = 80.
 - **The contact angle acts the right way.** β_max is 2.60 / 2.50 / 2.40 at 60° / 90° / 140°, and the 140° drop leaves the wall at 35 m/s.
 - **On L1's cells the drop is not resolved.** The drop is 4.5 × 3.1 cells:
   - it is pressed into the wall cell layer and is below α = 0.5 everywhere from 0.8 ns;
@@ -355,16 +355,16 @@ Three set-up errors were found and fixed before the runs that are reported:
   - its speed towards the wall is not removed (278 m/s at 0.85 ns, resolved: 8 m/s).
 
   **This is the disappearing deposit of §16:** the metal is conserved but drawn nowhere.
-- **On C's cells the drop stays visible** (β_max 2.67), but 20–40 % of its metal is in partly filled cells.
-- **The peak wall pressure is a mesh property.** It is 373 MPa (L1 cells), 1,384 MPa (C), 1,809 MPa (11 nm), 2,394 MPa (5.5 nm) and PENDING (2.75 nm). So the 508 MPa ≈ ½ρv² of §16 is not a converged impact pressure.
+- **On C's cells the drop stays visible** (β_max 2.67), but 20–40 % of its metal is in partly filled cells, and at t* = 8 it is a ring instead of a mound.
+- **The peak wall pressure is a mesh property.** It is 373 MPa (L1 cells), 1,384 MPa (C), 1,809 MPa (11 nm), 2,394 MPa (5.5 nm) and 3,040 MPa (2.75 nm). So the 508 MPa ≈ ½ρv² of §16 is not a converged impact pressure.
 
 **What this changes.**
 - §16's film radius, spreading speed and peak pressure are properties of L1's cells.
 - The deposit of a LIFT jet of this size needs about 5 nm cells near the wall (40 per jet diameter) to be resolved, With C's 15 nm vertical cells it at least stays visible; sizes between 15 and 71 nm were not tested.
-- The solver itself is not shown to be wrong. The 10–35 % excess in β_max is the open point (VERIFICATION §5, item 7).
+- The solver itself is not shown to be wrong. The 10–34 % excess in the converged β_max is the open point (VERIFICATION §5, item 7).
 
 **Running cost.**
 - 11 nm: 11 min on one core.
 - 5.5 nm: about 50 min per case, three at once.
-- 2.75 nm (218 × 182 cells): RUNTIME_PENDING on 4 processes, restarted once from 3.2 ns after the background task limit stopped it.
+- 2.75 nm (218 × 182 cells): about 1 h 55 min on 4 processes, restarted once from 3.2 ns after the background task limit stopped it.
 - Steps of 44–120 s appeared whenever post-processing ran next to the 4-process run, as with run C.

@@ -42,13 +42,6 @@ def style(a, title, ylabel):
     a.set_xlim(-0.5, 12)
 
 
-def label_end(a, x, y, s, c):
-    i = np.nonzero(np.isfinite(y) & (x <= 11.5))[0]
-    if i.size:
-        a.annotate(s, (x[i[-1]], y[i[-1]]), xytext=(4, 0), textcoords='offset points', color=TXT,
-                   fontsize=8, va='center')
-
-
 def band(a):
     a.axhspan(*CORR, color='#efefef', zorder=0)
     a.text(11.8, CORR[1] + 0.03, 'β_max, correlations', ha='right', va='bottom', color=TXT2, fontsize=8)
@@ -71,7 +64,6 @@ for c, col, lab in [('d5.5_t60', CAT[0], 'θ = 60°'), ('d5.5_t90', CAT[1], 'θ 
     if r is None: continue
     A, D = r
     a.plot(A['t_star'], 2 * A['r_cl_um'] / D, color=col, lw=2, label=lab)
-    label_end(a, A['t_star'], 2 * A['r_cl_um'] / D, lab, col)
 style(a, '(b) Spreading, three contact angles, D/Δ = 40', 'β = 2 r_contact line / D')
 a.legend(frameon=False, loc='lower right', fontsize=8)
 
