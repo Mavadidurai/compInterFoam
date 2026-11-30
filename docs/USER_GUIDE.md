@@ -190,6 +190,9 @@ To change the fluence, change `pulseEnergy`: energy on the film = 0.87545 × F�
 | `model` | `clausius_clapeyron` | Saturation pressure model |
 | `hf`, `gasConstant`, `Tvap`, `p_ref` | 9.1e6 J/kg, 174 J/(kg K), 3560 K, 101325 Pa | Inputs of the saturation pressure |
 | `evaporationCoeff` | 0.18 | β in the Hertz–Knudsen flux |
+| `saturationModel` | `clausiusClapeyron` (default) | `clausiusClapeyron`: Clausius–Clapeyron through (`Tvap`, `p_ref`), evaluated at min(T, `maxPhysicalTemperature`). `criticalEndpoint`: two-point Clausius–Clapeyron through (`Tvap`, `p_ref`) and (`Tcritical`, `pcritical`), p_sat = `pcritical` from `Tcritical` up. With it, the evaporation flux, the recoil and the pocket's p_sat use min(T, `Tcritical`), and `maxPhysicalTemperature` is ignored by them ([MODEL.md §5.1](MODEL.md#51-saturation-pressure-and-evaporation-flux)) |
+| `Tcritical`, `pcritical` | not set | Critical temperature [K] and pressure [Pa]; required with `criticalEndpoint`. `Tcritical` must be above `Tvap`, `pcritical` positive. T_c = 8980 K as in the case; p_c is unsourced [UNCERTAIN]: use the bracket 3.59313e8, 7.18626e8, 1.43725e9 Pa |
+| `writeSaturationPressure` | `false` (default) | `true` writes the field `phaseChangeSaturationPressure` (p_sat of every evaporating cell, 0 elsewhere) at each write time |
 | `phaseChangeVolumeSource` | `false` (default `true`) | `false`: the evaporated mass leaves without creating an artificial vapour volume in the gas |
 
 `advancedInterfaceCapturing`:
@@ -199,7 +202,7 @@ To change the fluence, change `pulseEnergy`: energy on the film = 0.87545 × F�
 | `recoilCoefficient` | 0.54 | Recoil pressure / p_sat on a free surface |
 | `momentumAccommodationCoeff` | 1.0 | Factor on the recoil; 1 is the physical value, since 0.54 · p_sat already contains the back-flux of vapour |
 | `maxRecoilPressure` | 5e9 Pa | Bound on the recoil pressure |
-| `maxPhysicalTemperature` | 10,000 K | Highest temperature used in p_sat and the evaporation flux |
+| `maxPhysicalTemperature` | 10,000 K | Highest temperature used in p_sat, the evaporation flux and the recoil. Ignored by them under `saturationModel criticalEndpoint`, which uses `Tcritical` instead |
 | `confinedVapourFactor` | 1.0 (default) | Older option that scaled the glass-side recoil; keep 1 when the trapped-vapour model is on |
 | `confinedVapourPocket { }` | see below | Vapour trapped between the glass and the film |
 
