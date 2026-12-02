@@ -219,6 +219,30 @@ $$
 
 with the evaporation coefficient β = 0.18. The back-flux term $p_{v,\infty}$ is read from a metal-vapour pressure field when one exists; no provided case creates it, so $p_{v,\infty}$ = 0 and $j$ is the one-way evaporation flux. The temperature $T$ is the lattice temperature, capped at `maxPhysicalTemperature` = 10,000 K. Evaporation is evaluated only in interface cells: cells above the melting temperature, with α ≥ 0.01 and a resolved interface ($|\nabla\alpha|\,\Delta x \geq 10^{-3}$).
 
+**Saturation model option (`phaseChangeCoeffs.saturationModel`).** The relation above with the cap at `maxPhysicalTemperature` is the default, `clausiusClapeyron`. The cap has no physical basis. The alternative `criticalEndpoint` ends the coexistence curve at the critical point $(T_c, p_c)$: a two-point Clausius–Clapeyron curve through $(T_v, p_{ref})$ and $(T_c, p_c)$,
+
+$$
+p_{sat}(T) =
+\begin{cases}
+p_{ref}\,\exp\!\left[\ln\!\left(\dfrac{p_c}{p_{ref}}\right)\dfrac{1/T_v - 1/T}{1/T_v - 1/T_c}\right], & T < T_c \\[2ex]
+p_c, & T \geq T_c
+\end{cases}
+$$
+
+Above $T_c$ liquid and vapour do not coexist, so $p_{sat}$ stays at $p_c$. With this model $T_c$ replaces `maxPhysicalTemperature` as the single temperature limit of the evaporation closures:
+- $p_{sat}$ is evaluated at $\min(T, T_c)$;
+- the Hertz–Knudsen flux $j$ uses $\sqrt{2\pi R_v \min(T, T_c)}$;
+- the recoil (§5.3) uses the same limited temperature;
+- the trapped-vapour pocket (§6) receives the same $p_{sat}$, through $\langle p_{sat}\rangle_b$. Its ideal-gas pressure uses $\langle T\rangle_b$, the flux-weighted lattice temperature, which is not limited in either model.
+
+`maxPhysicalTemperature` is then ignored by these closures, and the solver writes one log line saying so.
+
+Inputs: `Tcritical` and `pcritical` (both required with `criticalEndpoint`; `Tcritical` must be above `Tvap` and `pcritical` positive, otherwise the run stops with an error).
+- $T_c$ = 8,980 K is the value already in the case, cited there from Hobmaier et al. (2026) [not checked].
+- $p_c$ of titanium is unsourced [UNCERTAIN]. Use the bracket $p_c \in$ {0.359, 0.719, 1.437} GPa, which is {0.5, 1, 2} × $p_{CC}(T_c)$, where $p_{CC}(T_c)$ = 7.18626×10⁸ Pa is the default relation above at 8,980 K. Report results over the bracket, never for one value.
+
+When $p_c = p_{CC}(T_c)$, the exponent's factor $\ln(p_c/p_{ref})/(1/T_v - 1/T_c)$ equals $h_v/R_v$. The curve is then identical to the default relation below $T_c$, and the model is the same as a cap at $T_c$. The formulas are in `src/nearCriticalClosure.H`, a mirror of the tested Python reference `tools/closures/near_critical.py`. `tools/benchmarks/check_psat_field.py` compares the solver's $p_{sat}$ field with the reference; written with `writeSaturationPressure true`, it agrees within 1.6×10⁻⁷ (relative) for all three $p_c$, below and above $T_c$.
+
 ![Saturation pressure, recoil and evaporation flux against temperature](../figures/model/phase_change.png)
 
 *(a) Saturation pressure and free-surface recoil pressure; the dashed line is the peak trapped-vapour pressure of the superseded reference run (524 MPa; about 1.3 GPa in the current case). (b) Evaporation flux and the corresponding surface recession speed $j/\rho$. Both curves are flat above 10,000 K because of the temperature cap. The vertical lines mark the melting and boiling temperatures, the critical temperature given in the case (9,500 K), and the cap.*

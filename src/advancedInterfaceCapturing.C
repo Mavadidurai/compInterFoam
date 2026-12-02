@@ -39,6 +39,7 @@ Description
 #include "IOstreams.H"
 #include "token.H"
 #include "PstreamReduceOps.H"
+#include "nearCriticalClosure.H"
 #include <cmath>
 
 // The solver's verbosity switch (compInterFoam.C), set from controlDict in
@@ -164,8 +165,13 @@ advancedInterfaceCapturing::advancedInterfaceCapturing
     pocketTimeIndex_(-1),
     pocketTime_(mesh.time().value()),
     pocketTv_(0),
+    explosivePocketGain_(0),
+    pocketRhoLimitWarned_(false),
     pocketSavedMode_(),
-    pocketSavedBinWidth_(0)
+    pocketSavedBinWidth_(0),
+    glassSideGradAlpha_(),
+    glassSideDir_(0, 1, 0),
+    glassSideFilmMinHeight_(-GREAT)
 {
     // Confined vapour pocket: restore the 0-D state on a restart
     {
@@ -584,6 +590,44 @@ advancedInterfaceCapturing::advancedInterfaceCapturing
         Info<< "Advanced interface capturing initialized" << endl;
     }
 }
+void advancedInterfaceCapturing::updateGlassSideSurface() const
+{
+    const dictionary& aicDict =
+        mesh_.time().controlDict().subOrEmptyDict("advancedInterfaceCapturing");
+    vector dir =
+        aicDict.lookupOrDefault<vector>("confinedVapourDirection", vector(0, 1, 0));
+    dir /= Foam::max(Foam::mag(dir), VSMALL);
+    glassSideDir_ = dir;
+    glassSideFilmMinHeight_ =
+        aicDict.subOrEmptyDict("confinedVapourPocket")
+            .getOrDefault<scalar>("filmMinHeight", -GREAT);
+    glassSideGradAlpha_ =
+        fvc::grad(alpha1_, "grad(alphaConfinedVapour)")().primitiveField();
+}
+bool advancedInterfaceCapturing::isGlassSideSurfaceCell(const label cellI) const
+{
+    // Glass-side surface cells: metal below, gas above. The pocket AREA
+    // needs the metal- and the gas-side cell of the surface (each carries
+    // about half of |grad alpha|*V), so this test must not depend on the
+    // recoil alpha window alphaMin_/alphaMax_ (which femtosecond cases used
+    // to force to 0/1). The pocket applies its pressure only to cells with
+    // alpha >= metalAlphaCutoff_, and mass enters only from evaporating
+    // cells; the explosive layer (explosiveBoiling) seeds only cells with
+    // alpha > 0.5.
+    // Only the donor film qualifies: the receiver's top surface also has
+    // metal below and gas above, and without the height test it received
+    // the pocket pressure (pushed away from the film by up to 1 GPa) and
+    // added its area to the pocket.
+    if (glassSideGradAlpha_.size() != mesh_.nCells())
+    {
+        FatalErrorInFunction
+            << "updateGlassSideSurface() was not called before the "
+            << "glass-side surface test" << exit(FatalError);
+    }
+    return
+        (glassSideGradAlpha_[cellI] & glassSideDir_) < 0
+     && (mesh_.C()[cellI] & glassSideDir_) > glassSideFilmMinHeight_;
+}
 void advancedInterfaceCapturing::calculateRecoilPressure()
 {
     const volScalarField* temperaturePtr = TlPtr_ ? TlPtr_ : &T_;
@@ -672,7 +716,10 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
     const scalarField& temperatureField = temperature.primitiveField();
     const scalarField& massFluxField = massFlux.primitiveField();
 
-    const scalar maxPhysicalT = maxPhysicalTemperature_.value();
+    // Same temperature limit as the saturation pressure and the evaporation
+    // flux: maxPhysicalTemperature, or Tcritical under saturationModel
+    // criticalEndpoint (phaseChangeCoeffs)
+    const scalar closureTlimit = mixture_.closureTemperatureLimit();
     
     const scalar alphaWindow = Foam::max(alphaMax_ - alphaMin_, Foam::SMALL);
     const scalar invAlphaWindow = 1.0/alphaWindow;
@@ -776,7 +823,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
         }
 
         const scalar Tlocal = Foam::max(temperatureField[cellI], scalar(0));
-        const scalar Tactive = Foam::min(Tlocal, maxPhysicalT);
+        const scalar Tactive = Foam::min(Tlocal, closureTlimit);
 
         localMaxInterfaceTemp = Foam::max(localMaxInterfaceTemp, Tactive);
         localMinInterfaceTemp = Foam::min(localMinInterfaceTemp, Tactive);
@@ -1104,6 +1151,8 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
     //   delta += dt * <u . (-n_glass)>_metal, r < r_p   (film moves away)
     //   V_p    = A_p (h0 + delta) + m_v / rho_metal     (gap + thinning)
     //   p_v    = min( <p_sat(T_s)>, m_v R T_s / V_p )   (saturated -> ideal gas)
+    // (pocketEOS idealSaturated, the default; pocketEOS vanDerWaals replaces
+    // this by the van der Waals pressure, see below)
     // p_v is put on every glass-side interface cell inside the pocket radius
     // and reaches the film through the same face traction as the recoil
     // (localMax; momentum balance verified 1.00). The compressibility of
@@ -1136,11 +1185,83 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 pocketDict.getOrDefault<scalar>("filmMinHeight", -GREAT);
             const scalar rhoMetal =
                 pocketDict.getOrDefault<scalar>("metalDensity", 4515.0);
-            const volVectorField gradA
-            (
-                fvc::grad(alpha1_, "grad(alphaConfinedVapour)")
-            );
-            const vectorField& gA = gradA.primitiveField();
+            // Equation of state of the pocket vapour (pocketEOS):
+            //   idealSaturated (default): p = min(<p_sat>, m R_s T_v/V); in
+            //     local mode vapour above p_sat condenses, i.e. the bin mass
+            //     is reset to p_sat V/(R_s T_v) and the excess leaves the model.
+            //   vanDerWaals: p = rho R_s T_v/(1 - b rho) - a rho^2 with
+            //     rho = min(m/V, 0.99/b), a = 27 R_s^2 T_c^2/(64 p_c),
+            //     b = R_s T_c/(8 p_c) (nearCritical::vdw_pressure; T_c, p_c =
+            //     phaseChangeCoeffs Tcritical, pcritical). No saturation cap
+            //     and no mass reset: the pocket keeps all vapour it receives
+            //     (evaporated and explosive-boiling mass).
+            //     rho -> 1/b makes p diverge; rho is limited to 0.99/b, with
+            //     one warning per run when the limit acts. Then p belongs to
+            //     a smaller density than the mass in V: the pressure is
+            //     capped, the mass is kept.
+            const word pocketEOS =
+                pocketDict.getOrDefault<word>("pocketEOS", "idealSaturated");
+            const bool vdW = (pocketEOS == "vanDerWaals");
+            if (!vdW && pocketEOS != "idealSaturated")
+            {
+                FatalIOErrorInFunction(pocketDict)
+                    << "Unknown confinedVapourPocket.pocketEOS '" << pocketEOS
+                    << "'; valid: idealSaturated (default), vanDerWaals"
+                    << exit(FatalIOError);
+            }
+            const scalar Tcrit = vdW ? mixture_.criticalTemperature() : 0;
+            const scalar pcrit = vdW ? mixture_.criticalPressure() : 0;
+            const scalar rhoVdwMax =
+                vdW
+              ? 0.99/nearCritical::vdw_constants(Tcrit, pcrit, R_specific).second()
+              : GREAT;
+            // van der Waals pressure of vapour mass m in volume V at T_v.
+            // T_v is the flux-weighted lattice temperature of the cells that
+            // feed the bin (evaporated and converted mass), used UNLIMITED:
+            // the van der Waals equation is defined at any T, unlike p_sat,
+            // whose closure is limited to T_c (or maxPhysicalTemperature).
+            // Returns p; rho = the density used, limited = rho_v hit 0.99/b.
+            auto vdwPressure =
+                [&](scalar m, scalar V, scalar Tv, scalar& rho, bool& limited)
+            {
+                rho = m/V;
+                limited = rho > rhoVdwMax;
+                if (limited)
+                {
+                    rho = rhoVdwMax;
+                }
+                return nearCritical::vdw_pressure
+                (
+                    rho, Tv, Tcrit, pcrit, R_specific
+                );
+            };
+            auto warnRhoLimit = [&](const word& where, scalar rhoRaw)
+            {
+                if (pocketRhoLimitWarned_) return;
+                pocketRhoLimitWarned_ = true;
+                if (master)
+                {
+                    WarningIn
+                    (
+                        "advancedInterfaceCapturing::calculateRecoilPressure()"
+                    )
+                        << "pocketEOS vanDerWaals: vapour density m/V = "
+                        << rhoRaw << " kg/m3 of " << where << " at t = "
+                        << mesh_.time().value() << " s is limited to 0.99/b = "
+                        << rhoVdwMax << " kg/m3" << nl
+                        << "    (b = R_s T_c/(8 p_c), the van der Waals"
+                        << " co-volume; the pressure diverges at 1/b)."
+                        << " The pocket keeps its mass; its pressure is that"
+                        << " of 0.99/b wherever the limit acts. This warning"
+                        << " is given once per run; the vapourPocketEOS log"
+                        << " line counts the limited bins of every step."
+                        << endl;
+                }
+            };
+            // grad(alpha) of the glass-side surface test, shared with
+            // isGlassSideSurfaceCell(); also used for the pocket area
+            updateGlassSideSurface();
+            const vectorField& gA = glassSideGradAlpha_;
             const volVectorField& Uf = mesh_.lookupObject<volVectorField>("U");
             const vectorField& Ui = Uf.primitiveField();
             const vectorField& Cc = mesh_.C().primitiveField();
@@ -1156,9 +1277,37 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             const scalarField& dgdtF = mixture_.dgdt().primitiveField();
             const tmp<volScalarField> tRhoMetalField(mixture_.thermo1().rho());
             const scalarField& rhoMetalF = tRhoMetalField().primitiveField();
+            // Explosive boiling (explosiveBoiling): dgdt also holds the
+            // conversion rate of the superheated layer; that part enters the
+            // pocket below from every converted cell (not only the glass-side
+            // surface), as m_dot V with m_dot = explosiveBoilingMassSource,
+            // and is excluded from the evaporated mass here.
+            const scalarField& explRate = mixture_.explosiveVolumetricRate();
+            const bool explActive = mixture_.explosiveActive();
+            const volScalarField* explSPtr =
+                explActive
+              ? mesh_.findObject<volScalarField>("explosiveBoilingMassSource")
+              : nullptr;
+            if (explActive && !explSPtr)
+            {
+                FatalErrorInFunction
+                    << "explosive boiling is active but the field "
+                    << "explosiveBoilingMassSource is not registered"
+                    << exit(FatalError);
+            }
             auto evaporatedMassRate = [&](label i) -> scalar
             {
-                return Foam::max(dgdtF[i], scalar(0))*rhoMetalF[i]*Vc[i];
+                scalar g = dgdtF[i];
+                if (explActive)
+                {
+                    g -= explRate[i];
+                }
+                return Foam::max(g, scalar(0))*rhoMetalF[i]*Vc[i];
+            };
+            // converted mass per cell [kg/s]
+            auto explosiveMassRate = [&](label i) -> scalar
+            {
+                return (*explSPtr)[i]*Vc[i];
             };
             // unmodified p_sat(T) published by the phase-change model; the
             // stored mass flux may be scaled or capped
@@ -1168,23 +1317,10 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             {
                 return Foam::mag(x - (x & confinedDir)*confinedDir);
             };
+            // Glass-side surface cells (isGlassSideSurfaceCell)
             auto glassSide = [&](label i)
             {
-                // Glass-side surface cells: metal below, gas above. The
-                // pocket AREA needs the metal- and the gas-side cell of the
-                // surface (each carries about half of |grad alpha|*V), so
-                // this test must not depend on the recoil alpha window
-                // alphaMin_/alphaMax_ (which femtosecond cases used to force
-                // to 0/1). The pressure is applied only to cells with
-                // alpha >= metalAlphaCutoff_, and mass enters only from
-                // evaporating cells.
-                // Only the donor film qualifies: the receiver's top surface
-                // also has metal below and gas above, and without the height
-                // test it received the pocket pressure (pushed away from the
-                // film by up to 1 GPa) and added its area to the pocket.
-                return
-                    (gA[i] & confinedDir) < 0
-                 && (Cc[i] & confinedDir) > filmMinHeight;
+                return isGlassSideSurfaceCell(i);
             };
 
             const word pocketMode =
@@ -1203,6 +1339,8 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             //   V_b    = A_b (h0 + d_b) + m_b/rho_metal
             //   p_b    = min( <p_sat(T_s)>_b, m_b R T_b / V_b )
             //   m_b   <- min(m_b, p_sat V_b/(R T_b))   (excess condenses)
+            // (pocketEOS idealSaturated; with vanDerWaals
+            //   p_b = vdW(min(m_b/V_b, 0.99/b), T_b), m_b kept)
             // Glass-side cells get max(p_b, free-surface recoil).
             // ----------------------------------------------------------
             const scalar dr = pocketDict.getOrDefault<scalar>("binWidth", 1e-7);
@@ -1244,12 +1382,26 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 const scalar r = radial(x);
                 return r < rMaxB ? Foam::min(nB - 1, label(r/dr)) : label(-1);
             };
+            // evapB: evaporated mass rate only, the weight of the bin's p_sat
+            // (TjAB also holds the converted mass, the weight of its T_v);
+            // explB: converted (explosive-boiling) mass rate
             scalarList mdotB(nB, Zero), areaB(nB, Zero), TAB(nB, Zero),
-                TjAB(nB, Zero), pSatAB(nB, Zero), mUB(nB, Zero), mmB(nB, Zero);
+                TjAB(nB, Zero), pSatAB(nB, Zero), mUB(nB, Zero), mmB(nB, Zero),
+                evapB(nB, Zero), explB(nB, Zero);
+            // vanDerWaals log: evaporated and converted mass rates of cells
+            // at or beyond maxRadius (no bin: they never enter the pocket)
+            scalar evapBeyond = 0, explBeyond = 0;
             forAll(Cc, i)
             {
                 const label b = bin(Cc[i]);
-                if (b < 0) continue;
+                if (b < 0)
+                {
+                    if (vdW && glassSide(i))
+                    {
+                        evapBeyond += evaporatedMassRate(i);
+                    }
+                    continue;
+                }
                 if
                 (
                     alpha1Field[i] > 0.5
@@ -1268,6 +1420,7 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 mdotB[b] += mdotCell;
                 TAB[b] += T*mdotCell;
                 TjAB[b] += mdotCell;
+                evapB[b] += mdotCell;
                 // weighted by the evaporated mass rate (as T_v):
                 // area weighting let cool partial cells pull the bin's p_sat
                 // far below the hot surface's value
@@ -1282,6 +1435,28 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                        /Foam::max(Foam::mag(evaporationCoeff), SMALL)*mdotCell;
                 }
             }
+            if (explActive)
+            {
+                // converted metal of the layer, at its lattice temperature
+                forAll(Cc, i)
+                {
+                    const label b = bin(Cc[i]);
+                    const scalar mdotCell = explosiveMassRate(i);
+                    if (mdotCell <= 0) continue;
+                    if (b < 0)   // beyond maxRadius: no bin
+                    {
+                        explBeyond += mdotCell;
+                        continue;
+                    }
+                    const scalar T = Foam::max(temperatureField[i], scalar(1));
+                    mdotB[b] += mdotCell;
+                    explB[b] += mdotCell;
+                    TAB[b] += T*mdotCell;
+                    TjAB[b] += mdotCell;
+                }
+                Pstream::listCombineReduce(explB, plusEqOp<scalar>());
+            }
+            Pstream::listCombineReduce(evapB, plusEqOp<scalar>());
             Pstream::listCombineReduce(mdotB, plusEqOp<scalar>());
             Pstream::listCombineReduce(areaB, plusEqOp<scalar>());
             Pstream::listCombineReduce(TAB, plusEqOp<scalar>());
@@ -1289,6 +1464,11 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             Pstream::listCombineReduce(pSatAB, plusEqOp<scalar>());
             Pstream::listCombineReduce(mUB, plusEqOp<scalar>());
             Pstream::listCombineReduce(mmB, plusEqOp<scalar>());
+            if (vdW)
+            {
+                reduce(evapBeyond, sumOp<scalar>());
+                reduce(explBeyond, sumOp<scalar>());
+            }
 
             const scalar tNow = mesh_.time().value();
             const bool newStep = (tNow > pocketTime_*(1 + 1e-12) + VSMALL);
@@ -1300,10 +1480,27 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             }
             scalarList pB(nB, Zero);
             scalar mTot = 0, pMax = 0, rAct = 0;
+            // vapour volume, density used by the EOS and its van der Waals
+            // pressure per bin (0 where the bin has no pressure); limB: rho
+            // limited to 0.99/b
+            scalarList VB(nB, Zero), rhoB(nB, Zero), pVdwB(nB, Zero);
+            boolList limB(nB, false);
+            label nLimited = 0;
+            // stored vapour of all bins before this step's inflow (vanDerWaals
+            // log; the mass-retention check compares it with the inflow)
+            scalar mStart = 0;
+            if (vdW)
+            {
+                forAll(pocketBinMass_, b)
+                {
+                    mStart += pocketBinMass_[b];
+                }
+            }
             forAll(pB, b)
             {
                 if (newStep)
                 {
+                    explosivePocketGain_ += explB[b]*dtStep;
                     pocketBinMass_[b] += mdotB[b]*dtStep;
                     pocketBinDisp_[b] +=
                         (mmB[b] > VSMALL ? mUB[b]/mmB[b] : 0)*dtStep;
@@ -1317,14 +1514,38 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 const scalar Vb =
                     areaB[b]*(h0 + Foam::max(pocketBinDisp_[b], scalar(0)))
                   + pocketBinMass_[b]/Foam::max(rhoMetal, SMALL);
+                VB[b] = Vb;
+                if (vdW)
+                {
+                    // real gas: no saturation cap, no condensation; the bin
+                    // keeps its mass (T_v unlimited, see vdwPressure)
+                    bool limited = false;
+                    pB[b] = vdwPressure
+                    (
+                        pocketBinMass_[b], Vb, Tv, rhoB[b], limited
+                    );
+                    pVdwB[b] = pB[b];
+                    limB[b] = limited;
+                    if (limited)
+                    {
+                        ++nLimited;
+                        warnRhoLimit
+                        (
+                            "pocket bin " + Foam::name(b),
+                            pocketBinMass_[b]/Vb
+                        );
+                    }
+                }
+                else
+                {
                 const scalar pIdeal = pocketBinMass_[b]*R_specific*Tv/Vb;
                 // The saturation cap (and condensation of the excess) needs
                 // a current p_sat estimate, i.e. evaporation in this bin now.
                 // Without one (e.g. the phase-change window has ended) the
                 // stored vapour keeps its ideal-gas pressure.
-                if (TjAB[b] > VSMALL)
+                if (evapB[b] > VSMALL)
                 {
-                    const scalar pSat = pSatAB[b]/TjAB[b];
+                    const scalar pSat = pSatAB[b]/evapB[b];
                     pB[b] = Foam::min(pSat, pIdeal);
                     if (newStep && pIdeal > pSat)
                     {
@@ -1334,6 +1555,8 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                 else
                 {
                     pB[b] = pIdeal;
+                }
+                rhoB[b] = pocketBinMass_[b]/Vb;   // after the reset (log only)
                 }
                 if (clampRecoil_) pB[b] = Foam::min(pB[b], recoilMax_);
                 mTot += pocketBinMass_[b];
@@ -1380,7 +1603,62 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                     << " Pa, r(p>1% max) = " << rAct
                     << " m, d(0) = " << pocketBinDisp_[0]
                     << " m, T_v(0) = " << pocketBinTv_[0]
-                    << " K, cells raised = " << nPocket << endl;
+                    << " K, rho_v(0) = " << rhoB[0]
+                    << " kg/m3, cells raised = " << nPocket << endl;
+            }
+            if (vdW && newStep && master)
+            {
+                // one line per step, 15 digits:
+                // tools/benchmarks/check_pocket_eos.py recomputes p_vdW from
+                // m_b, V_b, T_v and sums the inflow against m_total.
+                // Records: the bin of the largest mass and bin 0 (the axis).
+                scalar mAll = 0, evapStep = 0, explStep = 0;
+                label bBig = -1;
+                forAll(pB, b)
+                {
+                    mAll += pocketBinMass_[b];
+                    evapStep += evapB[b]*dtStep;
+                    explStep += explB[b]*dtStep;
+                    if
+                    (
+                        VB[b] > 0
+                     && (bBig < 0 || pocketBinMass_[b] > pocketBinMass_[bBig])
+                    )
+                    {
+                        bBig = b;
+                    }
+                }
+                OSstream& os = Info.stream();
+                const label oldPrecision = os.precision(15);
+                Info<< "vapourPocketEOS: t = " << tNow;
+                auto record = [&](label b)
+                {
+                    Info<< "  [bin " << b << ": m_b = " << pocketBinMass_[b]
+                        << " kg  V_b = " << VB[b]
+                        << " m3  T_v = " << pocketBinTv_[b]
+                        << " K  rho_v = " << rhoB[b]
+                        << " kg/m3  limited = " << label(limB[b])
+                        << "  p_vdW = " << pVdwB[b]
+                        << " Pa  p = " << pB[b] << " Pa]";
+                };
+                if (bBig >= 0)
+                {
+                    record(bBig);
+                }
+                if (bBig != 0 && VB[0] > 0)
+                {
+                    record(0);
+                }
+                Info<< "  limited bins = " << nLimited
+                    << "  m_total = " << mAll << " kg"
+                    << "  m_start = " << mStart << " kg"
+                    << "  evaporated = " << evapStep << " kg"
+                    << "  converted = " << explStep << " kg"
+                    << "  beyond maxRadius: evaporated = "
+                    << evapBeyond*dtStep << " kg"
+                    << "  converted = " << explBeyond*dtStep << " kg"
+                    << endl;
+                os.precision(oldPrecision);
             }
             if (mesh_.time().writeTime() && !mesh_.time().subCycling())
             {
@@ -1425,8 +1703,25 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                     rEvap = Foam::max(rEvap, radial(Cc[i]));
                 }
             }
+            // converted metal of the explosive layer (every converted cell)
+            scalar mdotExpl = 0, TAExpl = 0;
+            if (explActive)
+            {
+                forAll(Cc, i)
+                {
+                    const scalar mdotCell = explosiveMassRate(i);
+                    if (mdotCell <= 0) continue;
+                    mdotExpl += mdotCell;
+                    TAExpl +=
+                        Foam::max(temperatureField[i], scalar(1))*mdotCell;
+                    rEvap = Foam::max(rEvap, radial(Cc[i]));
+                }
+                reduce(mdotExpl, sumOp<scalar>());
+                reduce(TAExpl, sumOp<scalar>());
+            }
             reduce(mdot, sumOp<scalar>());
             reduce(rEvap, maxOp<scalar>());
+            mdot += mdotExpl;   // both are sums over all processors
             const scalar rP = Foam::max(pocketRadius_, rEvap);
 
             // pass 2: pocket area, surface temperature, saturation cap, film velocity
@@ -1474,14 +1769,26 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             reduce(evapA, sumOp<scalar>());
             reduce(mU, sumOp<scalar>());
             reduce(mm, sumOp<scalar>());
+            // vapour temperature weighted by the evaporated and the
+            // converted mass; p_sat stays weighted by the evaporated mass
+            // (evapA)
+            if (explActive)
+            {
+                TA += TAExpl;
+                TjA += mdotExpl;
+            }
 
             // advance the 0-D state by the simulation time elapsed since the
             // last update (robust to alpha sub-cycles and repeated calls)
             const scalar tNow = mesh_.time().value();
             const bool newStep = (tNow > pocketTime_*(1 + 1e-12) + VSMALL);
+            // vanDerWaals log: pocket mass before this step's inflow, step
+            const scalar mStart = pocketMass_;
+            const scalar dtUniform = newStep ? tNow - pocketTime_ : 0;
             if (newStep)
             {
                 const scalar dtStep = tNow - pocketTime_;
+                explosivePocketGain_ += mdotExpl*dtStep;
                 pocketMass_ += mdot*dtStep;
                 pocketDisp_ += (mm > VSMALL ? mU/mm : 0)*dtStep;
                 pocketRadius_ = rP;
@@ -1499,8 +1806,26 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
             const scalar pIdeal =
                 Vp > VSMALL ? pocketMass_*R_specific*Ts/Vp : 0;
             const scalar pSatMean = evapA > VSMALL ? pSatA/evapA : 0;
+            scalar rhoP = 0, pVdwP = 0;
+            bool limP = false;
+            if (vdW)
+            {
+                // real gas: no saturation cap (T_v unlimited, see vdwPressure)
+                if (Vp > VSMALL && pocketMass_ > 0 && Ts > 0)
+                {
+                    pVdwP = vdwPressure(pocketMass_, Vp, Ts, rhoP, limP);
+                    if (limP)
+                    {
+                        warnRhoLimit("the pocket", pocketMass_/Vp);
+                    }
+                }
+                pocketPressure_ = pVdwP;
+            }
+            else
+            {
             pocketPressure_ =
                 pSatMean > 0 ? Foam::min(pSatMean, pIdeal) : pIdeal;
+            }
             // honour the configured recoil cap for the pocket too
             if (clampRecoil_)
             {
@@ -1535,6 +1860,32 @@ void advancedInterfaceCapturing::calculateRecoilPressure()
                         << " Pa, p_ideal = " << pIdeal << " Pa -> p_v = "
                         << pocketPressure_ << " Pa on " << nPocket
                         << " cells" << endl;
+                }
+                if (vdW && master)
+                {
+                    // one line per step, 15 digits (check_pocket_eos.py);
+                    // the same format as in local mode, one record
+                    OSstream& os = Info.stream();
+                    const label oldPrecision = os.precision(15);
+                    Info<< "vapourPocketEOS: t = " << tNow;
+                    if (Vp > VSMALL && pocketMass_ > 0 && Ts > 0)
+                    {
+                        Info<< "  [pocket: m_b = " << pocketMass_
+                            << " kg  V_b = " << Vp
+                            << " m3  T_v = " << Ts
+                            << " K  rho_v = " << rhoP
+                            << " kg/m3  limited = " << label(limP)
+                            << "  p_vdW = " << pVdwP
+                            << " Pa  p = " << pocketPressure_ << " Pa]";
+                    }
+                    Info<< "  limited bins = " << label(limP)
+                        << "  m_total = " << pocketMass_ << " kg"
+                        << "  m_start = " << mStart << " kg"
+                        << "  evaporated = " << (mdot - mdotExpl)*dtUniform
+                        << " kg  converted = " << mdotExpl*dtUniform << " kg"
+                        << "  beyond maxRadius: evaporated = 0 kg"
+                        << "  converted = 0 kg" << endl;
+                    os.precision(oldPrecision);
                 }
             }
             // restart state: written on the real write step only (alpha

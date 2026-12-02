@@ -6,5 +6,6 @@ advancedInterfaceCapturing.C
 compressibleInterPhaseTransportModel.C
 compInterFoam.C
 enhancedLIFTPhysics.C 
+explosiveBoiling.C
 
 EXE = $(FOAM_USER_APPBIN)/compInterFoam

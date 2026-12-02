@@ -36,6 +36,7 @@ License
 #include "Tuple2.H"
 #include "OStringStream.H"
 #include "Time.H"
+#include "nearCriticalClosure.H"
 #include <cmath>
 #include <string>
 // * * * * * * * * * * * * * * Static Data Members * * * * * * * * * * * * * //
@@ -57,6 +58,10 @@ Foam::twoPhaseMixtureThermo::twoPhaseMixtureThermo
     T_vapor_(0.0),
     p_ref_(101325.0),
     maxPhaseChangeTemperature_(GREAT),
+    criticalEndpoint_(false),
+    Tcritical_(0.0),
+    pcritical_(0.0),
+    writeSaturationPressure_(false),
     gasConstant_(0.0),  // Populated from controlDict.phaseChangeCoeffs (required)
     evaporationCoeff_(0.18),
     relaxationTime_(1e-12),
@@ -125,7 +130,10 @@ Foam::twoPhaseMixtureThermo::twoPhaseMixtureThermo
     rho1_("rho1", dimDensity, 0.0),
     rho2_("rho2", dimDensity, 0.0),
     ClTTM_("ClTTM", dimEnergy/dimVolume/dimTemperature, 0.0),
-    sigmaModel_(nullptr)
+    sigmaModel_(nullptr),
+    explosiveRate_(),
+    explosiveLatentPower_(0),
+    explosiveActive_(false)
 {
     const dictionary& transportDict =
         U.mesh().lookupObject<dictionary>("transportProperties");
@@ -602,6 +610,101 @@ Foam::twoPhaseMixtureThermo::twoPhaseMixtureThermo
             << exit(FatalIOError);
     }
 
+    // Saturation model. clausiusClapeyron (default): constant-L
+    // Clausius-Clapeyron through (T_vapor, p_ref), evaluated at
+    // min(T, maxPhysicalTemperature). criticalEndpoint: two-point
+    // Clausius-Clapeyron through (T_vapor, p_ref) and (Tcritical, pcritical),
+    // p_sat = pcritical from Tcritical up; the evaporation flux and the
+    // recoil then use min(T, Tcritical), and the trapped-vapour pocket
+    // receives this p_sat.
+    {
+        const word saturationModel =
+            phaseChangeDict.getOrDefault<word>
+            (
+                "saturationModel",
+                "clausiusClapeyron"
+            );
+        if (saturationModel == "criticalEndpoint")
+        {
+            criticalEndpoint_ = true;
+        }
+        else if (saturationModel != "clausiusClapeyron")
+        {
+            FatalIOErrorInFunction(phaseChangeDict)
+                << "Unknown saturationModel '" << saturationModel << "' in "
+                << phaseChangeDictDisplay
+                << "; valid: clausiusClapeyron (default), criticalEndpoint"
+                << exit(FatalIOError);
+        }
+
+        // Tcritical [K], pcritical [Pa]: plain numbers or dimensioned
+        auto readCritical =
+            [&](const word& entryName, const dimensionSet& expected) -> scalar
+            {
+                const dimensionedScalar value(entryName, phaseChangeDict);
+                if (value.dimensions() != dimless)
+                {
+                    checkDimensions(entryName, value, expected);
+                }
+                ensureFinite(entryName, value.value());
+                return value.value();
+            };
+
+        if (phaseChangeDict.found("Tcritical"))
+        {
+            Tcritical_ = readCritical("Tcritical", dimTemperature);
+            if (Tcritical_ <= T_vapor_)
+            {
+                FatalIOErrorInFunction(phaseChangeDict)
+                    << "Entry 'Tcritical' (" << Tcritical_ << " K) in "
+                    << phaseChangeDictDisplay
+                    << " must be above the vaporisation temperature T_vapor ("
+                    << T_vapor_ << " K)"
+                    << exit(FatalIOError);
+            }
+        }
+        if (phaseChangeDict.found("pcritical"))
+        {
+            pcritical_ = readCritical("pcritical", dimPressure);
+            if (pcritical_ <= 0)
+            {
+                FatalIOErrorInFunction(phaseChangeDict)
+                    << "Entry 'pcritical' (" << pcritical_ << " Pa) in "
+                    << phaseChangeDictDisplay << " must be positive"
+                    << exit(FatalIOError);
+            }
+        }
+        if
+        (
+            criticalEndpoint_
+         && !(phaseChangeDict.found("Tcritical") && phaseChangeDict.found("pcritical"))
+        )
+        {
+            FatalIOErrorInFunction(phaseChangeDict)
+                << "saturationModel criticalEndpoint in "
+                << phaseChangeDictDisplay
+                << " requires the entries 'Tcritical' [K] and 'pcritical' [Pa]"
+                << exit(FatalIOError);
+        }
+
+        writeSaturationPressure_ =
+            phaseChangeDict.getOrDefault<Switch>
+            (
+                "writeSaturationPressure",
+                false
+            );
+
+        if (criticalEndpoint_)
+        {
+            Info<< "phaseChangeCoeffs: saturationModel criticalEndpoint"
+                << " (Tcritical = " << Tcritical_ << " K, pcritical = "
+                << pcritical_ << " Pa); advancedInterfaceCapturing"
+                << ".maxPhysicalTemperature is ignored by the saturation"
+                << " pressure, the evaporation flux and the recoil, which use"
+                << " min(T, Tcritical)" << endl;
+        }
+    }
+
     auto readAccommodationCoeff =
         [&](const word& keyword, const char* prettyName) -> bool
         {
@@ -888,6 +991,9 @@ void Foam::twoPhaseMixtureThermo::correct()
     phaseChangeMassFlux_.correctBoundaryConditions();
     // Compute mass-transfer rate [1/s]
     dgdt_ = computeMassTransfer()();
+    // explosive boiling of the glass-side layer (after computeMassTransfer:
+    // its latent heat must not be converted back into mass there)
+    addExplosiveBoiling();
     dgdt_.correctBoundaryConditions();
    if (debug)
     {
@@ -1008,6 +1114,28 @@ Foam::scalar Foam::twoPhaseMixtureThermo::evaporationCoeff() const
 {
     return evaporationCoeff_;
 }
+Foam::scalar Foam::twoPhaseMixtureThermo::criticalTemperature() const
+{
+    if (Tcritical_ <= 0)
+    {
+        FatalErrorInFunction
+            << "The critical temperature was requested, but"
+            << " controlDict.phaseChangeCoeffs has no entry 'Tcritical'"
+            << exit(FatalError);
+    }
+    return Tcritical_;
+}
+Foam::scalar Foam::twoPhaseMixtureThermo::criticalPressure() const
+{
+    if (pcritical_ <= 0)
+    {
+        FatalErrorInFunction
+            << "The critical pressure was requested, but"
+            << " controlDict.phaseChangeCoeffs has no entry 'pcritical'"
+            << exit(FatalError);
+    }
+    return pcritical_;
+}
 Foam::tmp<Foam::volScalarField>
 Foam::twoPhaseMixtureThermo::sigma() const
 {
@@ -1057,7 +1185,9 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
                 mesh.time().timeName(),
                 mesh,
                 IOobject::NO_READ,
-                IOobject::NO_WRITE,
+                writeSaturationPressure_
+                  ? IOobject::AUTO_WRITE
+                  : IOobject::NO_WRITE,
                 IOobject::REGISTER
             ),
             mesh,
@@ -1131,7 +1261,6 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
     const scalar R = gasConstant_;
     const scalar T_vap = T_vapor_;
     const scalar p_ref = p_ref_;
-    const scalar inv_Tvap = 1.0/T_vap;
 
     const scalarField& alpha1Field = alpha1().primitiveField();
     const scalarField& TlField = Tl.primitiveField();
@@ -1241,7 +1370,9 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
         interfaceAreaDensity /= mesh.V().field();
     }
 
-    const scalar Tmax = maxPhaseChangeTemperature_;
+    // maxPhysicalTemperature, or Tcritical under criticalEndpoint; also the
+    // T_eff of the Hertz-Knudsen flux below
+    const scalar Tmax = closureTemperatureLimit();
     const scalar saturationTmin = Foam::max(T_melt_, SMALL);
 
     static bool warnedSatRange = false;
@@ -1285,8 +1416,13 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
                 warnedSatRange = true;
             }
 
-            const scalar exponent = (L/R)*(inv_Tvap - 1.0/Teval);
-            const scalar psat = p_ref*Foam::exp(exponent);
+            const scalar psat =
+                criticalEndpoint_
+              ? nearCritical::p_sat_endpoint
+                (
+                    Teval, Tcritical_, pcritical_, T_vap, p_ref
+                )
+              : nearCritical::p_sat_cc(Teval, L, R, T_vap, p_ref);
 
             return Foam::max(psat, scalar(0));
         };
@@ -1412,6 +1548,74 @@ void Foam::twoPhaseMixtureThermo::computePhaseChange()
         // convention (see alphaSuSp.H).
         phaseChangeVolumetricRate_[cellI] = j_net*gradMag/rho1_.value();
     }
+}
+void Foam::twoPhaseMixtureThermo::addExplosiveBoiling()
+{
+    const fvMesh& mesh = T_.mesh();
+    const volScalarField* SPtr =
+        mesh.findObject<volScalarField>("explosiveBoilingMassSource");
+    if (!SPtr)
+    {
+        explosiveRate_.clear();
+        explosiveLatentPower_ = 0;
+        explosiveActive_ = false;
+        return;
+    }
+    const volScalarField* TlPtr = mesh.findObject<volScalarField>("Tl");
+    if (!TlPtr)
+    {
+        FatalErrorInFunction
+            << "explosive boiling needs the lattice temperature Tl of the"
+            << " two-temperature model" << exit(FatalError);
+    }
+
+    // m_dot [kg/(m3 s)], set by explosiveBoiling::update() at the start of
+    // the step and held for the whole step
+    const scalarField& S = SPtr->primitiveField();
+    const scalarField& Tl = TlPtr->primitiveField();
+    const scalarField& a1 = alpha1().primitiveField();
+    const tmp<volScalarField> tRhoMetal(thermo1_->rho());
+    const scalarField& rhoMetal = tRhoMetal().primitiveField();
+    const scalarField& V = mesh.V().field();
+    const scalar Tc = criticalTemperature();
+    const scalar Cl = ClTTM_.value();
+
+    explosiveActive_ = true;
+    explosiveRate_.setSize(S.size());
+    explosiveRate_ = 0;
+    scalar latentPower = 0;
+    forAll(S, celli)
+    {
+        if (S[celli] <= 0)
+        {
+            continue;
+        }
+        // mass: volumetric rate m_dot/rho_metal [1/s] (alpha sink, pressure
+        // volume source if phaseChangeVolumeSource is on, pocket inflow)
+        const scalar r = S[celli]/Foam::max(rhoMetal[celli], SMALL);
+        explosiveRate_[celli] = r;
+        phaseChangeVolumetricRate_[celli] += r;
+        dgdt_[celli] += r;
+
+        // energy: latent heat L(T_l) m_dot [W/m3]. The two-temperature model
+        // removes alpha*Cl*phaseChangeSource per unit cell volume, so the
+        // temperature rate is divided by alpha here: the lattice loses
+        // exactly L m_dot V per cell.
+        const scalar a =
+            Foam::min(Foam::max(a1[celli], scalar(0)), scalar(1));
+        if (a > VSMALL && Cl > SMALL)
+        {
+            const scalar q =
+                nearCritical::latent_heat_watson
+                (
+                    Tl[celli], latentHeat_, T_vapor_, Tc
+                )*S[celli];
+            phaseChangeSource_[celli] -= q/(Cl*a);
+            latentPower += q*V[celli];
+        }
+    }
+    phaseChangeSource_.correctBoundaryConditions();
+    explosiveLatentPower_ = returnReduce(latentPower, sumOp<scalar>());
 }
 Foam::tmp<Foam::volScalarField>
 Foam::twoPhaseMixtureThermo::computeMassTransfer() const
