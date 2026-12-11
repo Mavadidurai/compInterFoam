@@ -14,6 +14,7 @@ The line numbers refer to the commit named at the top of each document; they mov
 | # | Model | Document | Main source files |
 |---|---|---|---|
 | 0 | Time step and order of operations | [00_solver_loop.md](00_solver_loop.md) | `compInterFoam.C`, `createFields.H` |
+| 0a | Main program and field set-up, line by line (start-up checks, every input, diagnostics tracker and CSV, energy audit) | [00a_main_program_and_fields.md](00a_main_program_and_fields.md) | `compInterFoam.C`, `createFields.H`, `postProcess.H` |
 | 1 | Laser energy deposition | [01_laser.md](01_laser.md) | `femtosecondLaserModel.C/H` |
 | 2 | Two-temperature model (electrons and lattice) | [02_two_temperature.md](02_two_temperature.md) | `twoTemperatureModel.C/H`, `TEqn.H` |
 | 3 | Interface transport (volume of fluid, MULES, compression) | [03_interface_transport.md](03_interface_transport.md) | `alphaEqn.H`, `alphaSuSp.H`, `compressibleAlphaEqnSubCycle.H` |

@@ -2,6 +2,8 @@
 
 Source at commit `4fbae97` (unchanged in `src/` at `bbdcfbb`). Main file: `src/compInterFoam.C`; fields and models are constructed in `src/createFields.H`.
 
+This is the summary. For every block, input key, default and check of these two files, see [00a_main_program_and_fields.md](00a_main_program_and_fields.md).
+
 ## What it does
 
 `compInterFoam` advances, in one time step, the following in order:
