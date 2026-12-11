@@ -221,7 +221,7 @@ Other inputs: `controlDict` Δt (through the 1e-12 s test) and the mixture field
 4. divU = ∇·φ_CN (plus the mesh flux on a moving mesh) (`:92–97`). It is always built, so `divU.valid()` is always true (finding 2).
 5. Explosive metal balance (`:106–122`), only with explosive boiling and on the final outer iteration: Σ[(S_p + divU) α + `suPhaseChange`] ρ₁ V, times Δt_sub, added to `explosiveOtherSource` (reset to 0 each time step, `compInterFoam.C:1697`).
 
-`dgdtComp` comes from the pressure equation of the previous outer iteration (or of the previous step on the first one) (`pEqn.H:319, 365`; [07](07_pressure_velocity.md)).
+`dgdtComp` comes from the pressure equation of the previous outer iteration (or of the previous step on the first one) (`pEqn.H:319, 365`; [07](07_momentum_pressure.md)).
 
 ## 2.6 Safeguards
 
