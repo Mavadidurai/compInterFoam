@@ -50,7 +50,7 @@ Source read at the current branch head:
 
 | When | Call | Line |
 |---|---|---|
-| start-up | `liftPhysics` created only if `controlDict` has `enhancedLIFTPhysics` (all four cases do). Each sub-model's data and fields are created only if its sub-dictionary exists, and are then registered, read from the time directory or 0, and `AUTO_WRITE`, whether or not the sub-model is enabled | `createFields.H:806–824`; constructor `:354–418` |
+| start-up | `liftPhysics` created only if `controlDict` has `enhancedLIFTPhysics` (all four cases do). Each sub-model's data and fields are created only if its sub-dictionary exists. They are then registered, initialised to 0 (`NO_READ`, so a restart starts them at 0) and `AUTO_WRITE`, whether or not the sub-model is enabled | `createFields.H:806–824`; constructor `:354–418` |
 | each outer iteration, after the thermal block and the latent-heat iteration, before recoil and `UEqn.H` | `updateAll(T_l, α₁, ρ, U)` → `updatePhaseExplosion`, `updatePlasma`, `updateBreakup` | `compInterFoam.C:1801–1803`, `:853–866` |
 | next `mixture.correct()` (start of the next outer iteration or step) | HK flux × (1 + (M − 1) ξ) where ξ > 0.01 | `twoPhaseMixtureThermo.C:1504–1515` |
 | `UEqn.H` | total pressure += p_exp (+ p_plasma) | `UEqn.H:19–30` |
