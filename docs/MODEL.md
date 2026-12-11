@@ -191,7 +191,7 @@ Because equilibration is as fast as the pulse, electrons and lattice reach nearl
 ### 4.4 Implementation
 
 - Both equations are discretised implicitly (Euler) with the coupling term $G(T_e-T_l)$ treated in coupled sweeps (`nInnerCouplingSweeps 3`, tolerance 1e-4).
-- The electron equation is sub-stepped within each flow time step: at least `electronSubCycles 4` and enough to keep the sub-step at `maxElectronDeltaT` = 1 fs, but at most `maxElectronSubCycles 20`. The sub-step is therefore 1 fs or less during stage 1 (Δt ≤ 10 fs), but Δt/20 later: 50 fs at Δt = 1 ps and 125 fs at 2.5 ps.
+- The electron equation (and with it the lattice equation) is sub-stepped within each flow time step. The cases ask for at least `electronSubCycles 4` and enough to keep the sub-step at `maxElectronDeltaT` = 1 fs, but at most `maxElectronSubCycles 20`. **In practice the 1 fs limit is not applied.** The code uses it only if it is `> SMALL`, and `SMALL` is exactly 1e-15 in OpenFOAM v2406. So the sub-step is Δt/4 at every step: 2.5 fs at Δt = 10 fs and 250 fs at Δt = 1 ps. The effect on the results has not been measured ([algorithm/02_two_temperature.md](algorithm/02_two_temperature.md), Part 2, §2.8).
 - The temperatures are bounded by safety limits (`maxTe`, `maxTl`, `maxT` = 50,000 K) that are never reached in the reference case. Limits of 10,000 K, used in early development, were reached and removed energy.
 - The implementation is checked against an independent finite-difference solution of the same equations ([VERIFICATION.md](VERIFICATION.md#21-laser-heating-and-two-temperature-model)): peak electron temperature −0.5 %, time at which electrons and lattice meet +0.8 %.
 
