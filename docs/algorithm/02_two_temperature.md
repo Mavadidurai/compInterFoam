@@ -60,7 +60,9 @@ Called as `ttm.solve(QLaser, phaseChangeSource, gasMetalHeatFlux)` once per oute
 
       (C_e α/Δt_sub) T_e − ∇·(k_e α_f ∇T_e) + α_eff G T_e = (C_e α/Δt_sub) T_e,prev + α_phys Q_laser + α_phys G T_l
    6. **Clamp** T_e; the energy correction uses the internal energy ∫C_e dT, not C_e T_e (`:1660–1683`).
-   7. **Stop early** when max|T_e − T_l| falls below `innerCouplingResidualTol` (`:1686–1690`). The default is −GREAT, which means never; no case sets it. So all sweeps run.
+   7. **Stop early** when max|T_e − T_l| falls below `innerCouplingResidualTol` (`:1686–1690`). The default is −GREAT, which means never. Every case sets 1e-4.
+
+      The quantity tested is the difference between the two temperatures, **not** the change between sweeps. So the sweeps stop early only where T_e and T_l agree within 1e-4 K everywhere, in practice only near equilibrium. Otherwise all 3 sweeps run (Part 2, §2.8, finding 5).
 
 5. **Transport with the metal** (`addTemperatureAdvection()`, `:743–800`), added to both equations when `advectTemperatures` is on (the default):
    - **Default, `temperatureAdvectionFlux metal`:** advective form with the metal volume flux α φ from the MULES solve, C[∇·(αφ T) − T ∇·(αφ)]. Heat moves only with metal, so a gas face cannot carry cold gas temperature into hot metal.
@@ -148,9 +150,9 @@ Every function, input, branch and check, in code order. `TEqn.H` is covered sepa
 | `metalAmbientBlendWidth` | 1e-3 | Width of the ramp mask. |
 | `electronSubCycles` | 1 | The cases set 4. |
 | `maxElectronDeltaT` | none | Time or dimensionless; other dimensions are **fatal**. See 2.8, finding 1. |
-| `minElectronSubCycles` / `maxElectronSubCycles` | 1 / 0 (no cap) | The cases set a cap of 20. |
+| `minElectronSubCycles` / `maxElectronSubCycles` | 1 / 0 (no cap) | The cases set 2 and 20. |
 | `nInnerCouplingSweeps` | 1 | The cases set 3. |
-| `innerCouplingResidualTol` (aliases `…Tolerance`, `innerCouplingReductionTol`, `…Tolerance`, tried in that order) | −GREAT (never stop early) | |
+| `innerCouplingResidualTol` (aliases `…Tolerance`, `innerCouplingReductionTol`, `…Tolerance`, tried in that order) | −GREAT (never stop early) | The cases set 1e-4 K; see finding 5. |
 | `advectTemperatures` | true | Advect T_e and T_l with the material. |
 | `temperatureAdvectionFlux` | `metal` | `metal` (αφ, needs `alphaPhi10`, **fatal** if absent) or `mixture` (φ); anything else is **fatal**. |
 | `energyTol` / `energyTolerance` | 0.1 | Model audit. Also read by `createFields.H` for the solver audit. |
@@ -286,7 +288,12 @@ These are statements about the code; none of them has been tested by a run in th
    - These fields are built with uniform values (1.0 W/(m K) for k_e, the constants for C_e and G), and only the **internal** cells are recomputed; `correctBoundaryConditions()` on their calculated patches keeps the uniform value.
    - The face conductivity on a boundary face is therefore that uniform value, not the cell's value.
    - With zero-gradient temperature conditions this makes no difference. With a fixed-value temperature condition on a metal-touching patch it would. [UNCERTAIN: whether any case has such a patch; not checked.]
-5. **`Ce_` and `G_` are evaluated at the reference temperature.** When C_e and G are `Function1`s, the constants are their values at the reference temperature (C_e) or the ambient temperature (G). They are used only for the range warnings and the τ_e, τ_l estimates in the violation message, never in the equations.
+5. **The sweep stop test measures T_e − T_l, not convergence.**
+   - `residual = max|T_e − T_l|` (`:1686`), compared with `innerCouplingResidualTol` (1e-4 K in the cases). The case comment calls it "convergence tolerance of the sweeps".
+   - It is satisfied only where electrons and lattice are in equilibrium to 1e-4 K everywhere.
+   - During heating, 3 sweeps always run, whether or not the properties have converged. After equilibrium the sweeps can stop after the first.
+   - A convergence test would compare successive sweeps.
+6. **`Ce_` and `G_` are evaluated at the reference temperature.** When C_e and G are `Function1`s, the constants are their values at the reference temperature (C_e) or the ambient temperature (G). They are used only for the range warnings and the τ_e, τ_l estimates in the violation message, never in the equations.
 
 ## 2.9 Values in the cases (`system/controlDict.twoTemperatureProperties`)
 
@@ -299,6 +306,9 @@ These are statements about the code; none of them has been tested by a run in th
 | `Cl`, `De` | 2.5e6, 1e-4 | same | same |
 | `minTe`, `maxTe`, `maxTl` | 200, 50,000, 50,000 | same | 200, 18,000, 10,000 |
 | `electronSubCycles`, `maxElectronSubCycles`, `maxElectronDeltaT` | 4, 20, 1e-15 (ignored, finding 1) | same | same |
-| `nInnerCouplingSweeps` | 3 | 3 | 3 |
+| `nInnerCouplingSweeps`, `innerCouplingResidualTol` | 3, 1e-4 | same | same |
+| `minElectronSubCycles` | 2 | 2 | 2 |
+| `temperatureAdvectionFlux` | metal | metal | metal |
+| `minMetalFractionForExchange` | 0.5 | 0.5 | 0.5 |
 | `metalFractionFloor`, `metalFractionCutoff` | 1e-9, 1e-6 | same | same |
 | `gasMetalExchangeCoeff` | Kapitza, cutoff 3560 K | same | same |
