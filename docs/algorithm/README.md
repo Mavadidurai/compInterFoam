@@ -1,11 +1,11 @@
 # Algorithms of the solver's models
 
-One document per physical model of `compInterFoam` (the fs-LIFT solver in `src/`). For each model:
+One document per physical model of `compInterFoam` (the fs-LIFT solver in `../../src/`). For each model:
 
-1. **What it computes**: the equations, with references to [docs/MODEL.md](../docs/MODEL.md) for their derivation.
+1. **What it computes**: the equations, with references to [docs/MODEL.md](../MODEL.md) for their derivation.
 2. **Algorithm**: the numbered steps the code performs, in the order it performs them, with the inputs it reads from the case dictionaries.
 3. **Implementation**: where each step lives (`file`, function, line range), and the safeguards, limiters and switches it applies.
-4. **Tests**: which verification test checks it ([docs/VERIFICATION.md](../docs/VERIFICATION.md)).
+4. **Tests**: which verification test checks it ([docs/VERIFICATION.md](../VERIFICATION.md)).
 
 The line numbers refer to the commit named at the top of each document; they move as the code changes.
 
