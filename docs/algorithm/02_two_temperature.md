@@ -94,7 +94,7 @@ The gas temperature does not act back on the flow, because the gas is incompress
 
 # Part 2: `twoTemperatureModel.C` in full
 
-Every function, input, branch and check, in code order. `TEqn.H` is covered separately, in [02a_TEqn.md](02a_TEqn.md) (to be written next).
+Every function, input, branch and check, in code order. `TEqn.H` is covered separately, in [02a_TEqn.md](02a_TEqn.md).
 
 ## 2.1 Functions and who calls them
 

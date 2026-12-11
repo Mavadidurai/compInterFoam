@@ -42,6 +42,10 @@ h_v = h/δ,  δ = V/A_interface
 
 ## Notes
 
-- **Effect is small.** With τ ≈ 7e-5 and the cut-off at the boiling point, this exchange is negligible against the laser and phase-change terms. It mainly keeps the gas temperature from staying at ambient next to hot metal.
+- **Effect is small, but because of the cap, not because of τ.**
+  - With the case inputs, the Kapitza formula gives h_v = 1e14 to 2e18 W/(m³ K), far above `maxGasMetalExchangeCoeff` 5e8. So the coefficient is the cap wherever the model is active.
+  - The exchange is negligible against the laser and phase-change terms. It mainly keeps the gas temperature from staying at ambient next to hot metal.
+  - See [02a_TEqn.md](02a_TEqn.md), finding 2.
+- **The cut-offs are not exact.** The floor `minGasMetalExchangeCoeff` 1e6 is applied after the cut-offs. Exchange therefore continues at 1e6 W/(m³ K) above 3560 K and in interface cells with α < 0.5 ([02a_TEqn.md](02a_TEqn.md), finding 1). The amount is negligible.
 - **The gas temperature does not act back on the flow,** because the gas is incompressible.
-- **Coverage gap:** [VERIFICATION.md §1](../VERIFICATION.md) lists the gas–metal exchange as **not covered by a test**. [CODE_REVIEW.md §2](../CODE_REVIEW.md) notes that it acts only in interface cells with 0.5 ≤ α < 1 and T_l below the cut-off.
+- **Coverage gap:** [VERIFICATION.md §1](../VERIFICATION.md) lists the gas–metal exchange as **not covered by a test**. [CODE_REVIEW.md §2](../CODE_REVIEW.md) notes that it acts only in interface cells with 0.5 ≤ α < 1 and T_l below the cut-off. That holds for the Kapitza coefficient itself, not for the final coefficient (see the note above).
