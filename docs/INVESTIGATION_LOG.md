@@ -414,3 +414,74 @@ The launch has no sharp threshold: the speed at 302 ps rises from 0.1 m/s (50 mJ
 - The case runs at 332 mJ/cm², 3.6 times the launch onset (332/91.5) and 23 times the melting threshold (332/14.7).
 - The melting threshold is biased low, because the model has no latent heat of melting, and the Drude conductivity lowers it by a further ~8 % (Hobmaier et al. 2026).
 - The speed at 302 ps is not the final launch speed: the film is still accelerating.
+
+## 19. Sensitivity of the launch to the uncertain inputs (30 Nov)
+
+**Aim.** §18 showed that the model's launch begins where the surface passes 0.9 T_c, and that at 332 mJ/cm² the surface reaches about 20,000 K, twice the 10,000 K cap of the evaporation closures. Before spending effort on finer meshes, this sweep measures how much the launch speed (the primary validation quantity, VALIDATION §2) depends on the uncertain inputs.
+
+**Set-up.** `tools/benchmarks/sensitivity_sweep.py` runs the 1-D column of §18 at 332 mJ/cm² to 1 ns, changing one input at a time (15 runs, about 10 min each, four at a time). `sensitivity_table.py` takes the film speed at the writes nearest 0.3 and 1 ns. Every edit was checked against the base dictionary before the runs; the G edit changes all 8 table entries at or above 1,000 K. Data: `figures/validation/data/sensitivity/`; figure: `figures/validation/sensitivity_332mJ.png`.
+
+**Results.** Base: 439 m/s at 302 ps and 486 m/s at 997 ps; peak surface lattice temperature 20,114 K; 4.1 % of the film evaporated by 1 ns.
+
+| Variant | v at 302 ps [m/s] | v at 997 ps [m/s] | change | peak surface T_l [K] | evaporated |
+|---|---|---|---|---|---|
+| closure cap 8,980 K (T_c) | 343.6 | 405.6 | −16.5 % | 20,167 | 3.8 % |
+| closure cap 15,000 K | 670.3 | 694.8 | +43.1 % | 19,683 | 5.5 % |
+| closure cap 30,000 K (about no cap; not physical above T_c) | 715.8 | 737.3 | +51.8 % | 19,298 | 5.7 % |
+| evaporation coefficient 0.09 | 375.5 | 421.1 | −13.3 % | 20,178 | 2.5 % |
+| evaporation coefficient 0.36 | 458.8 | 490.5 | +1.0 % | 19,984 | 6.4 % |
+| evaporation coefficient 1.0 | 322.5 | 338.2 | −30.4 % | 19,541 | 10.8 % |
+| initial pocket gap 0.3 nm | 437.3 | 484.5 | −0.2 % | 20,114 | 4.1 % |
+| initial pocket gap 3 nm | 427.8 | 475.4 | −2.1 % | 20,114 | 4.1 % |
+| initial pocket gap 10 nm | 353.4 | 406.6 | −16.3 % | 20,114 | 4.3 % |
+| C_e capped at 2.29 MJ/(m³ K) | 436.4 | 487.7 | +0.4 % | 23,720 | 4.2 % |
+| G capped at 3.7e18 | 438.4 | 483.4 | −0.5 % | 21,025 | 4.0 % |
+| Drude k_e0 × 2 | 317.0 | 346.1 | −28.7 % | 18,548 | 3.7 % |
+| fluence −10 % (299 mJ/cm²) | 383.8 | 410.5 | −15.5 % | 18,735 | 3.2 % |
+| fluence +10 % (365 mJ/cm²) | 487.8 | 563.6 | +16.0 % | 21,434 | 5.2 % |
+
+**Reading.**
+- **The cap sets the launch.** Raising it from 10,000 to 15,000 K adds 43 %. The cap has no physical basis: above T_c = 8,980 K a saturation pressure does not exist. So the launch speed rests on a number that is a modelling choice.
+- **The inputs that only change how hot the surface gets above the cap barely matter.** Capping C_e at its first-principles peak raises the peak surface temperature by 3,600 K but changes the speed by 0.4 %; G at the Lin level changes it by 0.5 %. The closures see at most 10,000 K.
+- **The inputs that change how much of the surface sits at the cap, and for how long, matter.** A doubled k_e0 carries heat away from the surface (peak 18,548 K) and costs 29 %. The fluence: ±10 % gives ±16 %.
+- **The evaporation coefficient acts non-monotonically.** The speed rises from 0.09 to 0.36 and falls by 30 % at 1.0, while the evaporated metal rises to 10.8 % and the peak surface temperature falls to 19,541 K. Evaporative cooling of the surface and the loss of film mass are plausible causes [not established].
+- **The initial pocket gap** matters only at 10 nm (−16 %); 0.3–3 nm changes the speed by at most 2 %.
+- **The speed is still rising at 1 ns** in every variant (base: 439 → 486 m/s from 302 to 997 ps), so these are not final launch speeds.
+
+**What this changes.**
+- The mesh-converged 389.5 m/s (2-D, 315 ps) has a numerical uncertainty of about 1 % but an input uncertainty of tens of percent, set by the cap, the evaporation coefficient and the electron conductivity.
+- A measured launch speed could be matched by adjusting any of the three, so it validates nothing until they are constrained independently (VALIDATION §2, rule 2).
+- The validation plan now starts with these three inputs (VALIDATION §10, step 1). The full temperature dependence of G and C_e, which that step listed first, moves down: it changes the launch by less than 1 %.
+- Finer meshes (AMR or fixed refinement) do not reduce this uncertainty.
+
+**Limits of the sweep.**
+- One input at a time: interactions are not measured.
+- 1-D, so it gives the speed of a flat film at the beam centre, not the 2-D dome.
+- k_e0 × 2 is a stand-in for the first-principles conductivity, not that conductivity.
+
+## 20. Critical-endpoint saturation curve: gate G1 (30 Nov)
+
+**What changed** (plan `docs/superpowers/plans/2026-11-30-near-critical-closure.md`, Tasks 1–4).
+- **Optics.** The case's n = 1.7283, k = 2.8242 at 343 nm are exactly the linear interpolation of Johnson & Christy (1974) between 0.342 and 0.354 µm. The absorbed fraction 1 − R = 0.57169 is unchanged (VALIDATION §5.1).
+- **New option** `phaseChangeCoeffs { saturationModel criticalEndpoint; Tcritical; pcritical; }` (MODEL §5.1). The saturation pressure follows a two-point Clausius–Clapeyron curve through (T_b, p_b) and (T_c, p_c):
+
+  p = p_b exp[ln(p_c/p_b)(1/T_b − 1/T)/(1/T_b − 1/T_c)] for T < T_c, and p_c above.
+
+  The evaporation flux, the recoil and the pocket use the same limit T_c.
+- **Checks.**
+  - The solver's written saturation pressure equals the Python reference (`tools/closures/near_critical.py`) within 1.5e-7 relative, for three p_c.
+  - With the option off the base run is byte-identical: 439.2 / 485.7 m/s.
+
+**Sweep** (1-D, 332 mJ/cm², to 1 ns; `figures/validation/data/sensitivity/sensitivity_332mJ_endpoint.csv`, `figures/validation/sensitivity_332mJ_endpoint.png`):
+
+| p_c [GPa] | v at 302 ps [m/s] | v at 997 ps [m/s] | against base | evaporated by 1 ns |
+|---|---|---|---|---|
+| 0.36 (0.5 × p_CC(T_c)) | 219.0 | 269.5 | −44.5 % | 2.5 % |
+| 0.72 (p_CC(T_c)) | 343.6 | 405.5 | −16.5 % | 3.8 % |
+| 1.44 (2 × p_CC(T_c)) | 504.2 | 561.6 | +15.6 % | 5.2 % |
+
+**Reading.**
+- **Consistency.** p_c = 0.72 GPa reproduces the earlier "cap at T_c" variant: 405.5 against 405.6 m/s, 0.02 % apart. It is the same closure, so this checks the implementation.
+- **Gate G1 tripped.** The range over the bracket is (561.6 − 269.5)/485.7 = 60 % of the base, above the plan's 20 %. Sourcing p_c is therefore recorded as a blocking item in VALIDATION §10.
+- **Scaling.** The speed scales roughly as √p_c: 0.665 for p_c × 0.5 (= 0.5^0.59) and 1.385 for p_c × 2 (= 2^0.47).
+- **What this does and does not achieve.** The model's weakest input is no longer an arbitrary number but a physical constant that can be looked up, which is progress. It does not reduce the uncertainty, and it still has no push from a supercritical layer. That is phase B of the plan (explosive boiling into the pocket, Tasks 5–8), which runs next.

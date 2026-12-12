@@ -88,12 +88,20 @@ private:
     label  pocketTimeIndex_;         // time index of the last state update
     scalar pocketTime_;              // simulation time of the last state update [s]
     scalar pocketTv_;                // vapour temperature (flux-weighted surface T) [K]
+    scalar explosivePocketGain_;     // explosive-boiling mass added since the last take [kg]
+    bool pocketRhoLimitWarned_;      // pocketEOS vanDerWaals: rho_v limit warning given (once per run)
     // Local mode: one vapour column per radial bin (no radial vapour flow)
     scalarList pocketBinMass_;       // vapour mass per bin [kg]
     scalarList pocketBinDisp_;       // film displacement away from the glass per bin [m]
     scalarList pocketBinTv_;         // vapour temperature per bin [K]
     word pocketSavedMode_;           // pocket mode stored in the restart state ("" if none)
     scalar pocketSavedBinWidth_;     // bin width stored in the restart state (0 if none)
+    // Glass-side surface test (isGlassSideSurfaceCell), set by
+    // updateGlassSideSurface(): the gradient of alpha, the unit vector
+    // towards the glass and the lowest height of the donor film
+    mutable vectorField glassSideGradAlpha_;
+    mutable vector glassSideDir_;
+    mutable scalar glassSideFilmMinHeight_;
 
 public:
     // Constructor
@@ -111,6 +119,26 @@ public:
     // Member functions
     void correct();  // Main solver routine
     void calculateRecoilPressure();  // Calculate recoil pressure
+    //- Recompute, from the current alpha, the data that
+    //  isGlassSideSurfaceCell() uses: grad(alpha) (gradSchemes entry
+    //  grad(alphaConfinedVapour)), confinedVapourDirection and
+    //  confinedVapourPocket.filmMinHeight. Call it after alpha changes and
+    //  before isGlassSideSurfaceCell(); the vapour pocket calls it itself.
+    void updateGlassSideSurface() const;
+    //- Glass-side surface cell: metal below, gas above along
+    //  confinedVapourDirection (grad(alpha) points away from the glass),
+    //  and above filmMinHeight (the donor film, not the receiver). The cell
+    //  test of the trapped-vapour pocket; uses the data of the last
+    //  updateGlassSideSurface().
+    bool isGlassSideSurfaceCell(label cellI) const;
+    //- Converted (explosive-boiling) mass added to the pocket since the
+    //  last call [kg]; resets the sum
+    scalar takeExplosivePocketGain()
+    {
+        const scalar gain = explosivePocketGain_;
+        explosivePocketGain_ = 0;
+        return gain;
+    }
     // Access functions
     const volScalarField& recoilPressure() const { return recoilPressure_; }
     dimensionedScalar meltingTemperature() const { return meltingTemp_; }

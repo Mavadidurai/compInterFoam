@@ -47,6 +47,22 @@ class twoPhaseMixtureThermo
         
         //- Optional physical temperature ceiling for phase-change physics (K)
         scalar maxPhaseChangeTemperature_;
+
+        //- Saturation model (phaseChangeCoeffs.saturationModel):
+        //  false = clausiusClapeyron (default), true = criticalEndpoint
+        bool criticalEndpoint_;
+
+        //- Critical temperature T_c [K] (phaseChangeCoeffs.Tcritical);
+        //  0 if not given
+        scalar Tcritical_;
+
+        //- Critical pressure p_c [Pa] (phaseChangeCoeffs.pcritical);
+        //  0 if not given
+        scalar pcritical_;
+
+        //- Write phaseChangeSaturationPressure at every write time
+        //  (phaseChangeCoeffs.writeSaturationPressure, default false)
+        bool writeSaturationPressure_;
         
 
         //- Ideal-gas constant used in Hertz-Knudsen relation [J/(kg K)]
@@ -104,6 +120,28 @@ class twoPhaseMixtureThermo
 
         //- Surface tension model
         mutable autoPtr<surfaceTensionModel> sigmaModel_;
+
+        //- Explosive boiling (explosiveBoiling): volumetric conversion rate
+        //  m_dot/rho_metal [1/s] per cell, included in dgdt_ and
+        //  phaseChangeVolumetricRate_. Empty while the field
+        //  explosiveBoilingMassSource is not registered (disabled).
+        scalarField explosiveRate_;
+
+        //- Latent heat removed from the lattice by explosive boiling,
+        //  sum(L(T_l) m_dot V) [W], at the last correct()
+        scalar explosiveLatentPower_;
+
+        //- True while explosiveBoilingMassSource is registered (the same on
+        //  every processor; a processor without cells has an empty
+        //  explosiveRate_ in both states, so the size cannot tell)
+        bool explosiveActive_;
+
+        //- Add the explosive-boiling conversion (field
+        //  explosiveBoilingMassSource m_dot [kg/(m3 s)], if registered) to
+        //  dgdt_, phaseChangeVolumetricRate_ and, as the latent-heat sink
+        //  L(T_l) m_dot, to phaseChangeSource_. Called by correct() after
+        //  computeMassTransfer().
+        void addExplosiveBoiling();
 
         //- Refresh cached two-temperature properties from the control dictionary
         void updateTwoTemperatureCache();
@@ -164,6 +202,23 @@ public:
         
         //- Return the minimum alpha threshold for phase change
         scalar phaseChangeAlphaMin() const;
+
+        //- Highest temperature at which the evaporation closures (saturation
+        //  pressure, Hertz-Knudsen flux, recoil) are evaluated [K]:
+        //  Tcritical under saturationModel criticalEndpoint, otherwise
+        //  advancedInterfaceCapturing.maxPhysicalTemperature
+        scalar closureTemperatureLimit() const
+        {
+            return criticalEndpoint_ ? Tcritical_ : maxPhaseChangeTemperature_;
+        }
+
+        //- Critical temperature [K] (phaseChangeCoeffs.Tcritical);
+        //  fatal error if it was not given
+        scalar criticalTemperature() const;
+
+        //- Critical pressure [Pa] (phaseChangeCoeffs.pcritical);
+        //  fatal error if it was not given
+        scalar criticalPressure() const;
         //- Access kinematic viscosities read from transportProperties
         const dimensionedScalar& nu1() const { return nu1_; }
         const dimensionedScalar& nu2() const { return nu2_; }
@@ -201,6 +256,24 @@ public:
         const volScalarField& dgdt() const
         {
             return dgdt_;
+        }
+        //- True when explosive boiling is enabled (explosiveVolumetricRate()
+        //  then holds one value per cell)
+        bool explosiveActive() const
+        {
+            return explosiveActive_;
+        }
+        //- Explosive-boiling part of dgdt [1/s] per cell (empty when
+        //  explosive boiling is not enabled)
+        const scalarField& explosiveVolumetricRate() const
+        {
+            return explosiveRate_;
+        }
+        //- Latent heat removed by explosive boiling at the last correct(),
+        //  sum(L(T_l) m_dot V) [W] over all processors
+        scalar explosiveLatentPower() const
+        {
+            return explosiveLatentPower_;
         }
         //- Access physical phase-change mass flux [kg/(m^2 s)]
         const volScalarField& phaseChangeMassFlux() const

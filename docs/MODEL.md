@@ -191,7 +191,7 @@ Because equilibration is as fast as the pulse, electrons and lattice reach nearl
 ### 4.4 Implementation
 
 - Both equations are discretised implicitly (Euler) with the coupling term $G(T_e-T_l)$ treated in coupled sweeps (`nInnerCouplingSweeps 3`, tolerance 1e-4).
-- The electron equation is sub-stepped within each flow time step: at least `electronSubCycles 4` and enough to keep the sub-step at `maxElectronDeltaT` = 1 fs, but at most `maxElectronSubCycles 20`. The sub-step is therefore 1 fs or less during stage 1 (Δt ≤ 10 fs), but Δt/20 later: 50 fs at Δt = 1 ps and 125 fs at 2.5 ps.
+- The electron equation (and with it the lattice equation) is sub-stepped within each flow time step. The cases ask for at least `electronSubCycles 4` and enough to keep the sub-step at `maxElectronDeltaT` = 1 fs, but at most `maxElectronSubCycles 20`. **In practice the 1 fs limit is not applied.** The code uses it only if it is `> SMALL`, and `SMALL` is exactly 1e-15 in OpenFOAM v2406. So the sub-step is Δt/4 at every step: 2.5 fs at Δt = 10 fs and 250 fs at Δt = 1 ps. The effect on the results has not been measured ([algorithm/02_two_temperature.md](algorithm/02_two_temperature.md), Part 2, §2.8).
 - The temperatures are bounded by safety limits (`maxTe`, `maxTl`, `maxT` = 50,000 K) that are never reached in the reference case. Limits of 10,000 K, used in early development, were reached and removed energy.
 - The implementation is checked against an independent finite-difference solution of the same equations ([VERIFICATION.md](VERIFICATION.md#21-laser-heating-and-two-temperature-model)): peak electron temperature −0.5 %, time at which electrons and lattice meet +0.8 %.
 
@@ -218,6 +218,30 @@ j = \beta\,\frac{p_{sat}(T) - p_{v,\infty}}{\sqrt{2\pi R_v T}}
 $$
 
 with the evaporation coefficient β = 0.18. The back-flux term $p_{v,\infty}$ is read from a metal-vapour pressure field when one exists; no provided case creates it, so $p_{v,\infty}$ = 0 and $j$ is the one-way evaporation flux. The temperature $T$ is the lattice temperature, capped at `maxPhysicalTemperature` = 10,000 K. Evaporation is evaluated only in interface cells: cells above the melting temperature, with α ≥ 0.01 and a resolved interface ($|\nabla\alpha|\,\Delta x \geq 10^{-3}$).
+
+**Saturation model option (`phaseChangeCoeffs.saturationModel`).** The relation above with the cap at `maxPhysicalTemperature` is the default, `clausiusClapeyron`. The cap has no physical basis. The alternative `criticalEndpoint` ends the coexistence curve at the critical point $(T_c, p_c)$: a two-point Clausius–Clapeyron curve through $(T_v, p_{ref})$ and $(T_c, p_c)$,
+
+$$
+p_{sat}(T) =
+\begin{cases}
+p_{ref}\,\exp\!\left[\ln\!\left(\dfrac{p_c}{p_{ref}}\right)\dfrac{1/T_v - 1/T}{1/T_v - 1/T_c}\right], & T < T_c \\[2ex]
+p_c, & T \geq T_c
+\end{cases}
+$$
+
+Above $T_c$ liquid and vapour do not coexist, so $p_{sat}$ stays at $p_c$. With this model $T_c$ replaces `maxPhysicalTemperature` as the single temperature limit of the evaporation closures:
+- $p_{sat}$ is evaluated at $\min(T, T_c)$;
+- the Hertz–Knudsen flux $j$ uses $\sqrt{2\pi R_v \min(T, T_c)}$;
+- the recoil (§5.3) uses the same limited temperature;
+- the trapped-vapour pocket (§6) receives the same $p_{sat}$, through $\langle p_{sat}\rangle_b$. Its ideal-gas pressure uses $\langle T\rangle_b$, the flux-weighted lattice temperature, which is not limited in either model.
+
+`maxPhysicalTemperature` is then ignored by these closures, and the solver writes one log line saying so.
+
+Inputs: `Tcritical` and `pcritical` (both required with `criticalEndpoint`; `Tcritical` must be above `Tvap` and `pcritical` positive, otherwise the run stops with an error).
+- $T_c$ = 8,980 K is the value already in the case, cited there from Hobmaier et al. (2026) [not checked].
+- $p_c$ of titanium is unsourced [UNCERTAIN]. Use the bracket $p_c \in$ {0.359, 0.719, 1.437} GPa, which is {0.5, 1, 2} × $p_{CC}(T_c)$, where $p_{CC}(T_c)$ = 7.18626×10⁸ Pa is the default relation above at 8,980 K. Report results over the bracket, never for one value.
+
+When $p_c = p_{CC}(T_c)$, the exponent's factor $\ln(p_c/p_{ref})/(1/T_v - 1/T_c)$ equals $h_v/R_v$. The curve is then identical to the default relation below $T_c$, and the model is the same as a cap at $T_c$. The formulas are in `src/nearCriticalClosure.H`, a mirror of the tested Python reference `tools/closures/near_critical.py`. `tools/benchmarks/check_psat_field.py` compares the solver's $p_{sat}$ field with the reference; written with `writeSaturationPressure true`, it agrees within 1.6×10⁻⁷ (relative) for all three $p_c$, below and above $T_c$.
 
 ![Saturation pressure, recoil and evaporation flux against temperature](../figures/model/phase_change.png)
 
@@ -481,7 +505,7 @@ The electron equation is additionally sub-stepped (§4.4).
 
 ## 10. Sub-models present but switched off
 
-`enhancedLIFTPhysics.C` also contains a phase-explosion model (enhanced evaporation near the spinodal), a plasma model (ionisation and shielding of the laser) and a breakup model (Weber-number criterion for jets). They have **not been verified**. With the physical laser inputs, the mass source of the phase-explosion model caused a numerical runaway within 2–6 ps. In every provided case `enablePhaseExplosion` and `enablePlasmaModel` are `false`, and the trapped-vapour model (§6) represents the vaporisation at the glass-side surface instead. The breakup model runs as a diagnostic only.
+`enhancedLIFTPhysics.C` also contains a phase-explosion model (enhanced evaporation near the spinodal), a plasma model (ionisation and shielding of the laser) and a breakup model (Weber-number criterion for jets). They have **not been verified**. With the physical laser inputs, the mass source of the phase-explosion model caused a numerical runaway within 2–6 ps. In both 2-D cases `enablePhaseExplosion` and `enablePlasmaModel` are `false`, and the trapped-vapour model (§6) represents the vaporisation at the glass-side surface instead. The two 1-D verification columns have both switched on, but they never activate there: their thresholds (T_l > 8550 K and T_l > 30,000 K) are not reached, since the peak electron temperature in the laser column is 6636 K and the Galilean column has no laser. The phase-explosion field `explosiveMassSource` is computed and written but not used by any equation; the model acts through a ×(1 + 99ξ) boost of the evaporation flux and the pressure p_crit ξ² ([algorithm/10](algorithm/10_enhanced_lift_physics.md)). The breakup model runs as a diagnostic only.
 
 ---
 

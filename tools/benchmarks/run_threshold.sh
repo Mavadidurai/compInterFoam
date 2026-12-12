@@ -17,6 +17,8 @@ for F in "$@"; do
   if [ ! -d $C/constant ]; then
     E=$(python3 -c "import math; print('%.6g' % (0.87545*$F*10*math.pi*(3e-6)**2/2))")   # mJ/cm2 -> J/m2: x10
     bash $B/make_threshold.sh $C $E $MAKE_ARGS
+  fi
+  if [ ! -d $C/constant/polyMesh ]; then   # also for a case built (and edited) by another script
     (cd $C && blockMesh > log.blockMesh 2>&1 && rm -rf 0 && cp -r 0.orig 0 && topoSet > log.topoSet 2>&1 \
       && setFields > log.setFields 2>&1)
   fi

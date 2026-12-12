@@ -38,7 +38,7 @@ Reviewed: commit `5844a69` (every file in `src/`, `tools/`, `cases/` and `docs/`
 | Phase-explosion and plasma sub-models defaulted to **on** when their switch was missing | ✅ | Default is now off (both are unverified) | None: the cases switch them off |
 | Saha prefactor 2^1.5 too large; critical density 1.1e27 m⁻³ (the value for 1 µm light) | ✅ | Saha: 2(g_i/g_0)λ⁻³. Critical density at 343 nm: 1.115e27/0.343² = 9.5e27 m⁻³ | None: plasma model off |
 | Different defaults for the same key: `maxTe` (4000 / 3500 / 20000), `metalFractionFloor`, `metalAmbientBlendWidth`, `clampRecoil` | ✅ | One default each | None: the cases set these keys |
-| ℹ️ The review said the Kapitza gas–metal exchange is "effectively off" | corrected | It is off at sharp interfaces, in cells with α < 0.5 and above 3560 K, but **active in partly filled interface cells (0.5 ≤ α < 1) below 3560 K** | Active in those cells |
+| ℹ️ The review said the Kapitza gas–metal exchange is "effectively off" | corrected | It is off at sharp interfaces, in cells with α < 0.5 and above 3560 K, but **active in partly filled interface cells (0.5 ≤ α < 1) below 3560 K**. That describes the Kapitza coefficient. After `TEqn.H`, the coefficient keeps a floor of 1e6 W/(m³ K) in every interface-mask cell, including those excluded cells (negligible; [algorithm/02a_TEqn.md](algorithm/02a_TEqn.md), finding 1) | Active in those cells |
 
 ---
 

@@ -57,7 +57,7 @@ The detailed test descriptions are in [VERIFICATION.md](VERIFICATION.md), the li
 
 | Quantity | Physics it tests | What the model can give today | Role |
 |---|---|---|---|
-| Film or jet front position and speed against time at about 332 mJ/cm², 0.3–2 ns (time-resolved imaging) | the vapour drive and the launch, at the operating point | 389.5 m/s near the axis at 315 ps, mesh-converged within about 1 % (§4); position to 2 ns on the coarse mesh | **primary** validation quantity |
+| Film or jet front position and speed against time at about 332 mJ/cm², 0.3–2 ns (time-resolved imaging) | the vapour drive and the launch, at the operating point | 389.5 m/s near the axis at 315 ps, mesh-converged within about 1 % (§4); position to 2 ns on the coarse mesh. **Input uncertainty tens of percent** (§5.2): it depends on the 10,000 K closure cap (+43 % at 15,000 K), the evaporation coefficient (−30 % at 1.0) and the electron conductivity (−29 % at k_e0 × 2) | **primary** validation quantity, once those inputs are constrained independently |
 | Melting threshold fluence | optics and two-temperature heating at moderate temperature, which every later stage depends on | F0 ≈ 15 mJ/cm² from the 1-D sweep (§6), biased low: no latent heat of melting, and the Drude conductivity lowers it by about 8 % | **check of the inputs** (level 4) |
 | Diameter of the hole left in the donor | the tear of the dome wall | not yet: the tear depends on the radial cell size (§4) | secondary, after the tear is resolved (§10 step 5) |
 | Transfer (launch) threshold fluence | the physics near the critical point | the model's launch begins at about 92 mJ/cm², where the surface passes 0.9 T_c (§6). There, real titanium undergoes phase explosion, which the model leaves out, and the evaporation closures reach their 10,000 K cap | **diagnostic only**: a mismatch would show the missing physics, which is already known to be missing. Agreement would not validate the operating point, and disagreement would not invalidate it |
@@ -167,7 +167,7 @@ Every titanium input was compared with measured or first-principles values where
 | Electron conductivity form | Drude, 18.9 T_e/T_l W/(m K) | the Drude form overestimates the peak lattice temperature of Ti by 7 % (melting threshold), up to 19 % | Hobmaier et al. 2026 (full text) | known bias, same direction as the two rows above | ⚠️ |
 | Critical temperature | 9,500 K (used only by a switched-off sub-model) | 8,980 K | as cited by Hobmaier et al. 2026 | 6 %, no effect on results | ⚠️ |
 | Recoil coefficient | 0.54 p_sat | 0.54 p_sat for strong evaporation into vacuum; Knudsen-layer jump conditions | Anisimov 1968; Knight 1979 (abstract) | consistent; back pressure of the trapped vapour handled separately | ✅ |
-| Optical constants at 343 nm | n = 1.7283, k = 2.8242 → R = 0.428, depth 9.66 nm | Johnson & Christy 1974 measured the optical constants of Ti | abstract not available | not checked | pending |
+| Optical constants at 343 nm | n = 1.7283, k = 2.8242 → R = 0.428, depth 9.66 nm | n, k of Ti at room temperature, tabulated by Johnson & Christy (1974): 1.72, 2.82 at 0.342 µm and 1.82, 2.87 at 0.354 µm (`tools/optics/Ti_Johnson_Christy_1974.csv`) | tabulated data read through refractiveindex.info (the paper itself not read) | linear interpolation to 343 nm, f = (0.343 − 0.342)/(0.354 − 0.342) = 0.0833, gives n = 1.7283, k = 2.8242: **the case's values exactly**; R = ((n − 1.5463)² + k²)/((n + 1.5463)² + k²) = 0.42831 and α = 4πk/λ = 1.03469e8 1/m (`tools/optics/ti_optics.py`, `tests/test_ti_optics.py`). Remaining uncertainty: the glass index 1.5463 is not sourced (±0.09 changes the absorbed fraction 1 − R by −2.8 % / +1.6 %), and the constants are for room temperature, while during the pulse the electrons reach about 20,000 K, which the model does not represent [size not estimated] | ✅ room-temperature values; ⚠️ glass index, hot-electron optics |
 | Liquid viscosity | 2.35 mPa s | measured for molten Ti by oscillating drop | Ishikawa et al. 2012 (value in the full text, not read) | not checked | pending |
 | Vapour pressure | Clausius–Clapeyron from 1 atm at 3,560 K, h_v = 9.1 MJ/kg | vapour-pressure equations for the metallic elements | Alcock et al. 1984 (abstract not available) | not checked | pending |
 | Evaporation coefficient | β = 0.18 | none read | – | not checked | pending |
@@ -195,6 +195,25 @@ So neither input error changes the launch speed to first order. Both matter for 
 | Lattice temperature at 20 ps | 13,500 K | 13,400 K | 15,900 K |
 
 The coupling error mainly changes how fast the lattice heats (0.25 ps instead of about 2 ps). The peak surface temperature changes by only −11 % to +9 %. Because the model evaluates the vapour pressure with the temperature capped at 10,000 K, and the surface stays above that cap for the first 20 ps in all three cases, the early vapour drive is nearly unchanged. With first-principles values, the surface stays hotter for longer, so the vapour drive would probably last longer.
+
+**Sensitivity of the launch at the operating fluence** (1-D column at the beam centre, 332 mJ/cm², one input changed at a time, run to 1 ns; [figure](../figures/validation/sensitivity_332mJ.png), data in [`figures/validation/data/sensitivity/`](../figures/validation/data/sensitivity/), [INVESTIGATION_LOG.md §19](INVESTIGATION_LOG.md#19-sensitivity-of-the-launch-to-the-uncertain-inputs-30-nov)). Base: 486 m/s at 997 ps (439 m/s at 302 ps).
+
+| Input changed | Film speed at about 1 ns, against the base |
+|---|---|
+| cap of the evaporation closures 10,000 → 15,000 K / 30,000 K / 8,980 K (T_c) | **+43 % / +52 % / −17 %** |
+| evaporation coefficient 0.18 → 1.0 / 0.36 / 0.09 | **−30 %** / +1 % / −13 % |
+| Drude k_e0 × 2 | **−29 %** |
+| fluence ±10 % (stands for the optics and the fluence calibration) | +16 % / −16 % |
+| initial pocket gap 1 nm → 10 nm / 3 nm / 0.3 nm | −16 % / −2 % / −0.2 % |
+| G capped at 3.7e18 instead of 2.5e18 (Lin et al. level) | −0.5 % |
+| C_e capped at its first-principles peak, 2.29 MJ/(m³ K) | +0.4 % (the peak surface temperature rises from 20,100 to 23,700 K) |
+| critical endpoint (`saturationModel criticalEndpoint`, T_c = 8,980 K) with p_c = 0.36 / 0.72 / 1.44 GPa | **−44.5 % / −16.5 % / +15.6 %** (269.5 / 405.5 / 561.6 m/s) |
+
+The speed depends on the inputs that control how much of the surface is held at the closure cap, and for how long. It hardly depends on the inputs that control how hot the surface gets above the cap, because the closures do not see temperatures above it. The cap has no physical basis: above the critical temperature (8,980 K) a saturation pressure does not exist. The k_e0 × 2 variant is only a crude stand-in for the first-principles conductivity, and the evaporation coefficient's effect is not monotonic, for reasons not yet established.
+
+**Critical endpoint (gate G1 of the near-critical plan).** Ending the saturation curve at the critical point removes the arbitrary 10,000 K cap: all closures are evaluated at min(T, T_c), and p = p_c above T_c. With p_c = p_CC(T_c) = 0.719 GPa the result equals the cap at T_c (405.5 against 405.6 m/s), as it must, since it is the same closure. But p_c of titanium is not sourced, and over the bracket 0.36–1.44 GPa the launch speed ranges from 269.5 to 561.6 m/s: (561.6 − 269.5)/485.7 = 60 % of the base. It scales roughly as √p_c (269.5/405.5 = 0.665 for p_c × 0.5, 561.6/405.5 = 1.385 for p_c × 2). **The arbitrary cap is replaced by a physical parameter, but the uncertainty is not reduced until p_c is sourced** (§10, blocking).
+
+**What follows.** The launch speed, the primary validation quantity (§2), is mesh-converged within about 1 %, but its input uncertainty is tens of percent and is set by the cap, the evaporation coefficient and the electron conductivity. So u_input dominates u_val. There are also enough adjustable inputs that a measured speed could be matched by tuning them (rule 2 of §2). A comparison of the launch speed with an experiment is therefore only meaningful once those three inputs are constrained independently, or the cap is replaced by a physical model of the near-critical state.
 
 **Combined.** The density does not bias the launch speed. With first-principles two-temperature parameters the surface stays hotter for longer, so the vapour drive would probably last longer. The 2-D case with corrected inputs, `cases/fsLIFT_332mJ_Ti_meshStudy`, gives about 390 m/s at 315 ps against 191.7 m/s at its peak for the reference run, but it also contains fixes 1–9 of the code review and a different radial mesh, so the share of the inputs in that difference has not been separated.
 
@@ -301,7 +320,16 @@ Validation compares a simulated quantity with a measured one, E = S − D, and j
 
 The steps run from the cheapest, which tests the inputs every later step depends on, to the only true validation.
 
-1. **Correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
+0. **Blocking: source the critical pressure of titanium.** With the critical-endpoint closure (`saturationModel criticalEndpoint`) the launch speed at the operating fluence varies by 60 % of its base value over p_c = 0.36–1.44 GPa (§5.2), roughly as √p_c. No comparison of the launch speed with an experiment means anything until p_c is known to better than about ±20 % [the source and its uncertainty are not yet known].
+1. **Constrain the inputs the launch depends on** (§5.2 sensitivity sweep). In order of their effect on the launch speed at the operating fluence:
+   - the 10,000 K cap of the evaporation closures, which has no physical basis above T_c; replace it with a model of the near-critical state (phase explosion, or an equation of state; see step 6);
+   - the evaporation coefficient (0.18, unsourced);
+   - the electron heat conductivity at high T_e (first-principles k_e, Hobmaier et al., 2026);
+   - the absorbed fluence (optical constants of Ti at 343 nm, unchecked).
+
+   The coupling G and the heat capacity C_e change the launch speed by less than 1 % in that sweep, so their full temperature dependence is lower priority.
+
+   **Also correct the remaining inputs.** Use the measured σ(T) and, with the deposited mass fixed, the expansion of the liquid film (Ozawa et al., 2017; Seimiya et al., 2022), and the full temperature dependence of G(T_e) and C_e(T_e) (Hobmaier et al., 2026). Check the pending inputs (viscosity, optical constants, vapour pressure) against their sources. Rerun the launch to 1 ns.
 2. **Threshold test on titanium (sub-model validation, level 4). Tool built, first sweep done, no measurement yet.** Simulate single-pulse femtosecond irradiation of a thin titanium film at several fluences and compare with a published experiment (§2, quantities). **The melting threshold is the validation quantity:** it tests the optics and the two-temperature heating, which every later stage depends on. **A removal or launch threshold is a diagnostic only:** in this model it lies where the surface passes 0.9 T_c, in the range of the missing phase explosion. The test needs no new physics and runs in 1-D (`tools/benchmarks/make_threshold.sh`, `run_threshold.sh`, `threshold_analyze.py`, `plot_threshold.py`; a run takes about 75 s).
    - **Done:** a sweep at this case's own conditions (§6). These are predictions for step 4, not a validation.
    - **Needed:** the full text of a threshold experiment. The intended source (Kuzmin & Klekovkin, 2022) could not be read here. The test must then be rerun with that experiment's wavelength, pulse length, film thickness and optical constants. If the film is irradiated from the air side, the 1-D column also needs the substrate on the far side of the film, with the trapped-vapour pocket off.
